@@ -91,7 +91,7 @@ class HeuristicAgent:
         enabler_in_hand = any(c.id in ("P-167",) for c in p.hand) and len(p.battle) == 0
         return enabler_in_play or enabler_in_hand
 
-    def slot_would_unlock_engine(self, g, p) -> bool:
+    def slot_would_unlock_engine(self, g, p, mover=None) -> bool:
         """Battle area full, an enabler ready to use, a payoff waiting in support, and a non-enabler
         LV.2-or-lower Cookie that could step back into support."""
         if len(p.battle) < 2 or not self.has_support_engine(g, p):
@@ -100,6 +100,8 @@ class HeuristicAgent:
             "Pink Supercar" if c.card.id == "BS7-055" else "Blossoming Lyre") != g.turn]
         payoff = any(s.card.is_cookie and g.effects(s.card).on_play_from_support for s in p.support)
         movable = [c for c in p.battle if c.level <= 2 and c.card.id not in ("BS7-055", "BS4-058")]
+        if mover is not None:
+            movable = [mover] if mover in p.battle and mover.card.id not in ("BS7-055", "BS4-058") else []
         return bool(ready) and payoff and bool(movable)
 
     @staticmethod
@@ -227,6 +229,9 @@ class HeuristicAgent:
             return len(p.deck) > 15
         if purpose in ("put_on_top", "angel_self_trash", "return_to_hand"):
             return False
+        if purpose == "self_trash_ramp":
+            ck = ctx.get("ck")
+            return ck is not None and ck.remaining_hp <= 2
         if purpose == "clover_swap":
             return any(c.is_cookie and (c.level >= 2 or g.effects(c).on_play_from_support) for c in p.hand)
         if purpose == "pompom_lock":
@@ -273,6 +278,9 @@ class HeuristicAgent:
                     and g.opp(p).battle:
                 return a
             if ab.tag == "mill" and len(p.trash) < 15 and len(p.deck) > 20:
+                return a
+        for a in by.get("activate", []):
+            if a.ability.tag == "slot" and self.slot_would_unlock_engine(g, p, mover=a.source):
                 return a
         can_attack = "attack" in by
         for a in by.get("item", []):

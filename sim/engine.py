@@ -585,6 +585,7 @@ class Game:
             p.hand.remove(a.card)
             self.pay(p, self.card_cost(p, a.card))
             p.trash.append(a.card)                 # 8-3-2: to trash, then resolve
+            self.set_turn_flag(p, "item_used")
             eff.item.run(self, p)
         elif a.kind == "special":
             # 4-10: pay the Special Play requirement, then the Cookie is played

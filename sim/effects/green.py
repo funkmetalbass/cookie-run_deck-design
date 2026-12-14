@@ -492,3 +492,130 @@ def _cocoa(g, p, ck):
 
 
 register("BS12-052", on_play_from_support=_cocoa)
+
+
+# ------------------------------------------------------------------ slot openers for the Buttercup loop
+# Yeast Spores (BS10-059): Activate, G + support card -> trash: this Cookie -> support, rested
+def _yeast(g, p, src):
+    support_to_trash(g, p)
+    g.leave_battle(src, "support", rested=True)
+
+
+register("BS10-059", activates=[Ability(
+    "Yeast Spores", cost=(G,), tag="slot",
+    can=lambda g, p, src: len(p.support) >= 2, run=_yeast)])
+
+
+# Mercurial Knight Cookie (BS10-071): Activate, GG + return a GREEN Cookie from support to hand:
+# this Cookie -> support, rested. Attack Then, optional GG: if support 5-, top of deck -> support rested.
+def _mercurial(g, p, src):
+    opts = [s for s in p.support if s.card.is_cookie and s.card.color == G]
+    s = g.choose(p, "support_to_hand", opts, optional=False)
+    p.support.remove(s)
+    p.hand.append(s.card)
+    g.leave_battle(src, "support", rested=True)
+
+
+def _mercurial_then(g, p, attacker, target):
+    if len(p.support) <= 5 and optional_pay(g, p, (G, G), why="ramp"):
+        g.top_to_support(p, rested=True)
+
+
+register("BS10-071", attack_then=_mercurial_then, activates=[Ability(
+    "Mercurial Knight", cost=(G, G), tag="slot",
+    can=lambda g, p, src: any(s.card.is_cookie and s.card.color == G for s in p.support), run=_mercurial)])
+
+
+# ------------------------------------------------------------------ green power candidates (Buttercup revamp)
+register("BS1-061", effects=VANILLA)                                 # Peach Cookie (NNN 3)
+
+
+def _return_green_support(g, p, n):
+    for _ in range(n):
+        opts = [s for s in p.support if s.card.color == G]
+        s = g.choose(p, "support_to_hand", opts, optional=False)
+        p.support.remove(s)
+        p.hand.append(s.card)
+
+
+# Mystic Flour Cookie (BS11-053, Beast): Activate once/turn, G: every opp Cookie with 5+ HP loses its top
+# HP card. Attack Then: if you have fewer support cards than the opponent, may trash this Cookie to put the
+# top of your deck into support rested (a damaged Mystic Flour leaves without giving break levels).
+def _mf11_then(g, p, attacker, target):
+    if len(p.support) < len(g.opp(p).support) and attacker in p.battle and g.confirm(
+            p, "self_trash_ramp", ck=attacker):
+        g.leave_battle(attacker, "trash")
+        g.top_to_support(p, rested=True)
+
+
+register("BS11-053", attack_then=_mf11_then, activates=[Ability(
+    "Mystic Flour", cost=(G,), once_per_turn=True, tag="damage",
+    can=lambda g, p, src: bool(opp_cookies(g, p, lambda c: c.remaining_hp >= 5)),
+    run=lambda g, p, src: [g.hp_to_trash(t, 1) for t in list(opp_cookies(g, p, lambda c: c.remaining_hp >= 5))])])
+
+
+# Mystic Flour Cookie (BS8-059, LV.3): Activate once/turn, G + return 2 GREEN support cards to hand: if no other
+# Mystic Flour is in your battle area, each opp Cookie loses its top 2 HP cards
+def _mf8(g, p, src):
+    _return_green_support(g, p, 2)
+    if not any(c is not src and c.card.name == "Mystic Flour Cookie" for c in p.battle):
+        for t in list(opp_cookies(g, p)):
+            g.hp_to_trash(t, 2)
+
+
+register("BS8-059", activates=[Ability(
+    "Mystic Flour (BS8)", cost=(G,), once_per_turn=True, tag="damage",
+    can=lambda g, p, src: sum(s.card.color == G for s in p.support) >= 3 and bool(opp_cookies(g, p)), run=_mf8)])
+
+
+# Peach Blossom Cookie (BS8-060): Activate once/turn, return 1 GREEN support card to hand: +1 HP to one of
+# yours, or 1 damage to an opp Cookie
+def _peach_blossom(g, p, src):
+    _return_green_support(g, p, 1)
+    finish = opp_cookies(g, p, lambda c: c.remaining_hp == 1)
+    hurt = own_cookies(g, p, lambda c: c.remaining_hp <= 2)
+    if finish or not hurt:
+        ping(g, p, src, 1)
+    else:
+        g.gain_hp(g.choose(p, "protect", hurt, optional=False), 1)
+
+
+register("BS8-060", activates=[Ability(
+    "Peach Blossom", once_per_turn=True, tag="damage",
+    can=lambda g, p, src: sum(s.card.color == G for s in p.support) >= 2 and bool(opp_cookies(g, p)),
+    run=_peach_blossom)])
+
+
+# Kumiho Cookie (BS12-053, Arena, LV.3): once/turn when opp attacks, support card -> trash: -2 attack.
+# Attack Then: if all your support cards are rested, every opp Cookie takes 1.
+def _kumiho_rx(g, p, ck, attacker, target):
+    support_to_trash(g, p)
+    t = g.choose(p, "debuff_attack", opp_cookies(g, p), attacker=attacker)
+    if t is not None:
+        g.add_mod(t, "atk_out", -2)
+
+
+def _kumiho_then(g, p, attacker, target):
+    if p.support and all(s.rested for s in p.support):
+        for t in list(opp_cookies(g, p)):
+            g.deal_damage(t, 1, source=attacker, kind="effect", source_player=p)
+
+
+register("BS12-053", reaction=Reaction(once_per_turn=True, can=lambda g, p, ck, a, t: len(p.support) >= 2,
+                                       run=_kumiho_rx), attack_then=_kumiho_then)
+
+
+# Wind Archer Cookie (ST8-005, LV.3): Activate once/turn: if hand 5- and an Item was used this turn, draw 1.
+# Attack Then: rest up to 2 support cards; 1 opp Cookie takes that much damage.
+def _archer_then(g, p, attacker, target):
+    active = [s for s in p.support if not s.rested][:2]
+    if active and opp_cookies(g, p) and g.confirm(p, "pay_optional", why="ping", cost="rest support"):
+        for s in active:
+            s.rested = True
+        ping(g, p, attacker, len(active))
+
+
+register("ST8-005", attack_then=_archer_then, activates=[Ability(
+    "Wind Archer", once_per_turn=True, tag="damage",
+    can=lambda g, p, src: len(p.hand) <= 5 and bool(g.turn_flag(p, "item_used")),
+    run=lambda g, p, src: g.draw(p, 1))])

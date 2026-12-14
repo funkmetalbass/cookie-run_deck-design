@@ -90,8 +90,11 @@ def _from_raw(c: dict) -> Card:
         attack_cost, attack_damage = _parse_attack(c.get("attackText"))
     else:
         # Item/Trap/Stage text sits in attackText for most sets, description for BS11+
-        text = (c.get("attackText") or "").strip() or (c.get("description") or "")
-        m = _COST_BLOCK.match(text.replace("\r", ""))
+        m = None
+        for text in ((c.get("attackText") or "").strip(), (c.get("description") or "").strip()):
+            m = _COST_BLOCK.match(text.replace("\r", ""))
+            if m:
+                break
         play_cost = parse_cost(m.group(1)) if m else ()
     return Card(
         id=base_id(c["id"]), name=c["name"], type=ctype, color=(c.get("color") or "").upper(),
