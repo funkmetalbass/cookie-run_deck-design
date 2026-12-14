@@ -1,0 +1,161 @@
+"""Players. RandomAgent stress-tests the engine; HeuristicAgent is the first-pass AI (plan step 4
+will replace it with something smarter)."""
+from __future__ import annotations
+
+import random
+
+from .engine import Action, CookieInPlay, SupportCard
+
+
+class RandomAgent:
+    def __init__(self, seed=None):
+        self.rng = random.Random(seed)
+
+    def mulligan(self, g, p):
+        return self.rng.random() < 0.2
+
+    def choose(self, g, p, purpose, options, optional, ctx):
+        if optional and self.rng.random() < 0.2:
+            return None
+        return self.rng.choice(options)
+
+    def confirm(self, g, p, purpose, ctx):
+        return self.rng.random() < 0.7
+
+    def choose_action(self, g, p, actions):
+        if self.rng.random() < 0.15:
+            return actions[-1]          # end
+        return self.rng.choice(actions)
+
+
+class HeuristicAgent:
+    """Simple rules of thumb: develop the board, use damage, attack where it gains the most."""
+
+    name = "heuristic-v1"
+
+    # ------------------------------------------------------------ helpers
+    @staticmethod
+    def main_color(p):
+        counts = {}
+        for c in p.hand + p.deck + [s.card for s in p.support]:
+            counts[c.color] = counts.get(c.color, 0) + 1
+        return max(counts, key=counts.get) if counts else None
+
+    def keep_value(self, g, p, card) -> float:
+        """How much we want a card in hand (low = fine to put in support or discard)."""
+        if card.is_cookie:
+            v = card.level * 1.5 + card.hp * 0.5
+            if len(p.battle) >= 2:
+                v -= 2
+            if card.type == "FLIP":
+                v -= 1
+        elif card.type == "TRAP":
+            v = 3.5
+        elif card.type == "ITEM":
+            v = 3
+        elif card.type == "STAGE":
+            v = 0.5 if p.stage else 2.5
+        else:
+            v = 1
+        return v
+
+    @staticmethod
+    def threat(ck: CookieInPlay) -> float:
+        return ck.card.attack_damage + ck.level
+
+    # ------------------------------------------------------------ interface
+    def mulligan(self, g, p):
+        return False
+
+    def choose(self, g, p, purpose, options, optional, ctx):
+        o = g.opp(p)
+        if purpose in ("starting_cookie", "replacement", "play_from_support"):
+            key = (lambda s: (s.card.level, s.card.hp)) if isinstance(options[0], SupportCard) \
+                else (lambda c: (c.hp, -c.level)) if purpose == "starting_cookie" else (lambda c: (c.level, c.hp))
+            return max(options, key=key)
+        if purpose == "support":
+            main = self.main_color(p)
+            cookies_in_hand = p.cookies_in_hand()
+            if not p.battle and len(cookies_in_hand) <= 1:
+                cands = [c for c in options if not c.is_cookie] or None
+                if cands is None:
+                    return None
+                options = cands
+            return min(options, key=lambda c: (c.color != main, self.keep_value(g, p, c)))
+        if purpose == "refresh_to_break":
+            return min(options, key=lambda c: c.level)
+        if purpose == "damage":
+            amount = ctx.get("amount", 1)
+            kills = [c for c in options if c.remaining_hp <= amount]
+            if kills:
+                return max(kills, key=lambda c: c.level)
+            return max(options, key=lambda c: (c.level, -c.remaining_hp))
+        if purpose in ("buff_attack", "cost_reduce"):
+            ready = [c for c in options if not c.rested] or options
+            return max(ready, key=self.threat)
+        if purpose == "debuff_attack":
+            att = ctx.get("attacker")
+            return att if att in options else max(options, key=self.threat)
+        if purpose == "protect":
+            t = ctx.get("target")
+            return t if t in options else max(options, key=lambda c: c.level)
+        if purpose == "discard":
+            return min(options, key=lambda c: self.keep_value(g, p, c))
+        if purpose in ("support_to_trash", "support_to_hand"):
+            main = self.main_color(p)
+            return min(options, key=lambda s: (not s.rested, s.color == main))
+        if purpose == "own_to_support":
+            weak = [c for c in options if c.remaining_hp <= 1]
+            if weak:
+                return min(weak, key=lambda c: c.level)
+            return None if optional else min(options, key=lambda c: (c.remaining_hp, c.level))
+        if purpose == "rest_opp_support":
+            return options[0]
+        if purpose == "trap_step":
+            att, tgt = ctx["attacker"], ctx["target"]
+            dmg = g.attack_damage(att, tgt)
+            if dmg >= tgt.remaining_hp or tgt.level >= 3:
+                traps = [x for x in options if x[0] == "trap"]
+                blocks = [x for x in options if x[0] == "blocker" and x[1].remaining_hp > dmg]
+                return (blocks or traps or [None])[0]
+            return None
+        return options[0]
+
+    def confirm(self, g, p, purpose, ctx):
+        if purpose == "pay_optional" and ctx.get("cost") == "discard 1":
+            return len(p.hand) >= 3
+        return True
+
+    def choose_action(self, g, p, actions: list[Action]):
+        by = {}
+        for a in actions:
+            by.setdefault(a.kind, []).append(a)
+        if "play" in by:
+            return max(by["play"], key=lambda a: (a.card.level, a.card.hp))
+        if "stage" in by and p.stage is None:
+            return by["stage"][0]
+        for a in by.get("activate", []):
+            ab = a.ability
+            if ab.sacrifice and len(p.support) < 5:
+                continue
+            if ab.tag == "buff" and not (isinstance(a.source, CookieInPlay) and not a.source.rested
+                                         and g.opp(p).battle and g.can_pay(p, a.source.card.attack_cost)):
+                continue
+            if ab.tag in ("damage", "develop", "buff", "ramp"):
+                return a
+        can_attack = "attack" in by
+        for a in by.get("item", []):
+            tag = g.effects(a.card).item.tag
+            if tag == "damage" or (tag == "buff" and can_attack) or tag == "defense":
+                return a
+        if can_attack:
+            return max(by["attack"], key=lambda a: self._attack_score(g, a))
+        for a in by.get("activate", []):
+            if a.ability.tag == "utility" and len(p.hand) < 4:
+                return a
+        return by["end"][0]
+
+    def _attack_score(self, g, a):
+        dmg = g.attack_damage(a.source, a.target)
+        kill = dmg >= a.target.remaining_hp
+        return (kill * a.target.level * 10) + min(dmg, a.target.remaining_hp) + a.target.level * 0.5
