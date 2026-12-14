@@ -284,3 +284,211 @@ register("BS7-064", trap=Trap(run=_windmill))
 # Rosemary Cookie (P-072): On Play, GG: top of deck -> support, active
 register("P-072", on_play=lambda g, p, ck: optional_pay(g, p, (G, G), why="ramp")
          and g.top_to_support(p, rested=False))
+
+
+# ------------------------------------------------------------------ candidates for rebuilding Green Buttercup
+for _id in ("BS11-037", "BS1-060", "BS5-062", "BS7-047", "BS3-059", "BS7-052", "BS13-046", "BS12-039"):
+    register(_id, effects=VANILLA)   # Bellflower, Butterbear, Pumpkin, Moon Rabbit, Onion, Vampire, White Ghost, Melon Soda
+
+# Cherry Ball Cookie (BS6-053): attack Then, if exactly 5 cards in your support area, +1 HP
+register("BS6-053", attack_then=lambda g, p, a, t: len(p.support) == 5 and g.gain_hp(a, 1))
+
+# Lemon Cookie (BS6-047): +3 attack damage while your support area has 5 or fewer cards
+register("BS6-047", atk_bonus=lambda g, p, ck: 3 if len(p.support) <= 5 else 0)
+
+
+# Apple Cookie (BS6-059): attack Then, if exactly 5 support cards, may return this Cookie to hand
+def _apple_then(g, p, attacker, target):
+    if len(p.support) == 5 and attacker.remaining_hp <= 1 and g.confirm(p, "return_to_hand"):
+        g.leave_battle(attacker, "hand")
+
+
+register("BS6-059", attack_then=_apple_then)
+
+
+# Mint Choco Cookie (BS12-054, Arena): Activate once/turn, support card -> trash: Cookie trash -> support rested
+def _mint12(g, p, src):
+    support_to_trash(g, p)
+    cookies = [c for c in p.trash if c.is_cookie]
+    if cookies:
+        pick = g.choose(p, "trash_to_support", cookies, optional=False)
+        p.trash.remove(pick)
+        from ..engine import SupportCard
+        p.support.append(SupportCard(pick, rested=True))
+
+
+register("BS12-054", activates=[Ability(
+    "Violin Solo", once_per_turn=True, tag="utility",
+    can=lambda g, p, src: bool(p.support) and any(c.is_cookie for c in p.trash), run=_mint12)])
+
+
+# Kiwi Cookie (BS6-058): On Play, if your support has 2+ fewer cards than opp's, all opp Cookies take 2
+def _kiwi(g, p, ck):
+    if len(p.support) + 2 <= len(g.opp(p).support):
+        for t in list(opp_cookies(g, p)):
+            g.deal_damage(t, 2, source=ck, kind="effect", source_player=p)
+
+
+register("BS6-058", on_play=_kiwi)
+
+
+# Purple Yam Cookie (BS5-059): On Play, opp rested LV.2- Cookie takes 2.
+# Attack Then, cost return 1 support card to hand: draw 1.
+def _yam_then(g, p, attacker, target):
+    if p.support and g.confirm(p, "pay_optional", why="draw", cost="support card to hand"):
+        s = g.choose(p, "support_to_hand", p.support, optional=False)
+        p.support.remove(s)
+        p.hand.append(s.card)
+        g.draw(p, 1)
+
+
+register("BS5-059", attack_then=_yam_then,
+         on_play=lambda g, p, ck: ping(g, p, ck, 2, pred=lambda c: c.rested and c.level <= 2))
+
+
+# Blue Lily Cookie (BS1-054): On Play, cost support card -> trash: all opp Cookies take 1
+def _blue_lily(g, p, ck):
+    if p.support and opp_cookies(g, p) and g.confirm(p, "pay_optional", why="ping", cost="support card to trash"):
+        support_to_trash(g, p)
+        for t in list(opp_cookies(g, p)):
+            g.deal_damage(t, 1, source=ck, kind="effect", source_player=p)
+
+
+register("BS1-054", on_play=_blue_lily)
+
+
+# Snake Fruit Cookie (BS5-054): once/turn when opp attacks, G + support card -> trash: opp Cookie -2 attack
+def _snake_rx(g, p, ck, attacker, target):
+    support_to_trash(g, p)
+    t = g.choose(p, "debuff_attack", opp_cookies(g, p), attacker=attacker)
+    if t is not None:
+        g.add_mod(t, "atk_out", -2)
+
+
+from .base import Reaction  # noqa: E402
+register("BS5-054", reaction=Reaction(cost=(G,), once_per_turn=True,
+                                      can=lambda g, p, ck, a, t: len(p.support) >= 2, run=_snake_rx))
+
+
+# Traps
+def _minus(g, o, amount, attacker):
+    c = g.choose(o, "debuff_attack", opp_cookies(g, o), attacker=attacker)
+    if c is not None:
+        g.add_mod(c, "atk_out", -amount)
+    return c
+
+
+def _first_aid(g, o, a, t):
+    _minus(g, o, 3, a)
+    rested = [s for s in o.support if s.rested]
+    if rested:
+        rested[0].rested = False
+
+
+register("BS1-077", trap=Trap(run=_first_aid))                                   # Tasty First Aid Kit
+
+
+def _apathy(g, o, a, t):
+    c = _minus(g, o, 2, a)
+    if c is not None and len(o.support) + 2 <= len(g.opp(o).support):
+        g.add_mod(c, "atk_out", -1)
+
+
+register("BS11-046", trap=Trap(run=_apathy))                                     # Awakened Apathy
+
+
+def _harmony(g, o, a, t):
+    _minus(g, o, 2, a)
+    if len(o.support) >= 7:
+        g.draw(o, 1)
+
+
+register("BS12-047", trap=Trap(run=_harmony))                                    # Beautiful Harmony
+
+
+def _puppet(g, o, a, t):
+    for c in list(opp_cookies(g, o)):
+        g.add_mod(c, "atk_out", -1)
+    if len(o.support) >= 5:
+        g.draw(o, 2)
+        discard(g, o)
+
+
+register("BS3-070", trap=Trap(run=_puppet))                                      # Puppet Theater of Chaos
+
+
+def _faerie_music(g, p):
+    g.draw(p, 2)
+    if len(p.support) <= 6:
+        rested = [s for s in p.support if s.rested]
+        if rested:
+            rested[0].rested = False
+
+
+register("BS3-067", item=Item(tag="draw", run=_faerie_music))                    # Faerie Kingdom's Music
+
+from .base import Blocker  # noqa: E402
+register("BS6-049", "BS1-065", effects=VANILLA)          # Banana, Plum
+register("ST8-011", "BS1-062", "BS8-056", blocker=Blocker(cost=(G,)))   # Kiwi, Tea Knight, Spicy Dumpling King
+
+# Werewolf Cookie (BS5-057): Activate once/turn, support card -> trash: +1 HP
+register("BS5-057", activates=[Ability(
+    "Don't come near!", once_per_turn=True, tag="utility", sacrifice=True,
+    can=lambda g, p, src: bool(p.support), run=lambda g, p, src: support_to_trash(g, p) and g.gain_hp(src, 1))])
+
+
+# ------------------------------------------------------------------ Buttercup enablers
+# Melon Soda Cookie (P-167): On Play, play a GREEN Cookie from support. Attack Then, if a Cookie was
+# played from your support area this turn, draw 1.
+register("P-167", on_play=lambda g, p, ck: _play_from_support(g, p, _green),
+         attack_then=lambda g, p, a, t: g.turn_flag(p, "played_from_support") and g.draw(p, 1))
+
+# Meat Dumpling King (BS8-051): when it faints, play a Cookie from support
+register("BS8-051", on_faint=lambda g, p, ck: _play_from_support(g, p))
+
+
+# Gim Cookie (BS8-053): On Play, set up to 1 GREEN support card active
+def _gim(g, p, ck):
+    rested = [s for s in p.support if s.rested and s.card.color == G]
+    if rested:
+        rested[0].rested = False
+
+
+register("BS8-053", on_play=_gim)
+
+
+# Black Lemonade Cookie (BS7-054): On Play, cost return 1 support card to hand: put up to 1 card from
+# hand into support, rested
+def _lemonade(g, p, ck):
+    if not p.support or not g.confirm(p, "clover_swap"):
+        return
+    s = g.choose(p, "support_to_hand", p.support, optional=False)
+    p.support.remove(s)
+    p.hand.append(s.card)
+    c = g.choose(p, "hand_to_support", p.hand)
+    if c is not None:
+        p.hand.remove(c)
+        from ..engine import SupportCard
+        p.support.append(SupportCard(c, rested=True))
+
+
+register("BS7-054", on_play=_lemonade)
+
+# Shine Muscat Cookie (P-114, Arena): played from support -> top of deck to support rested, and ping 1
+def _muscat114(g, p, ck):
+    g.top_to_support(p, rested=True)
+    if opp_cookies(g, p):
+        ping(g, p, ck, 1)
+
+
+register("P-114", on_play_from_support=_muscat114)
+
+
+# Cocoa Cookie (BS12-052, Arena): played from support, discard 1: ping 1
+def _cocoa(g, p, ck):
+    if p.hand and opp_cookies(g, p) and g.confirm(p, "pay_optional", why="ping", cost="discard 1"):
+        discard(g, p)
+        ping(g, p, ck, 1)
+
+
+register("BS12-052", on_play_from_support=_cocoa)

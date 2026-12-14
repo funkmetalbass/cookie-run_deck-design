@@ -201,6 +201,8 @@ class Game:
     def take_top(self, p: Player) -> Card:
         if not p.deck:
             self.refresh(p)
+        if not p.deck:      # Refresh left nothing to draw (trash held only the Cookie sent to break)
+            raise GameOver(1 - p.idx, f"P{p.idx} could not Refresh (no cards left to make a deck)")
         return p.deck.pop()
 
     def refresh(self, p: Player):

@@ -513,3 +513,14 @@ def test_lookahead_agent_plays_full_games(deck):
             n = len(p.deck) + len(p.hand) + len(p.trash) + len(p.break_area) + len(p.support) + len(p.extra) \
                 + len(p.limbo) + sum(1 + len(c.hp) + len(c.equips) for c in p.battle) + (1 if p.stage else 0)
             assert n == 60
+
+
+def test_refresh_with_only_one_cookie_in_trash_loses():
+    g = blank_game()
+    put(g, 0, "ST1-014")
+    put(g, 1, "ST1-014")
+    p = g.players[0]
+    p.deck, p.trash = [], [C("ST1-013")]
+    with pytest.raises(GameOver) as e:
+        g.draw(p, 1)
+    assert e.value.winner == 1

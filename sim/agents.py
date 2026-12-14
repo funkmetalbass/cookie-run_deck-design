@@ -7,6 +7,12 @@ import random
 from .engine import Action, CookieInPlay, SupportCard
 
 
+# Cards that play Cookies from the support area (Lilybell, Shining Glitter, Melon Soda, Meat Dumpling King,
+# Green Tea Mousse, the Arena stages, Kumiho, Cream Ferret, Herb Teapot, Truffle, Pudding a la Mode)
+SUPPORT_ENABLERS = {"BS4-058", "BS7-055", "P-167", "BS8-051", "BS7-046", "BS7-065", "BS12-048",
+                    "BS7-045", "BS12-051", "BS12-044", "P-115", "BS7-057"}
+
+
 class RandomAgent:
     def __init__(self, seed=None):
         self.rng = random.Random(seed)
@@ -60,6 +66,40 @@ class HeuristicAgent:
         return v
 
     @staticmethod
+    def has_support_engine(g, p) -> bool:
+        """True if p runs cards that play Cookies from the support area (cached per player)."""
+        key = ("_support_engine", p.idx)
+        cached = g.flags.get(key)
+        if cached is None:
+            cards = p.hand + p.deck + p.trash + [s.card for s in p.support] + [c.card for c in p.battle]
+            cached = sum(c.id in SUPPORT_ENABLERS for c in cards) >= 3
+            g.flags[key] = cached
+        return cached
+
+    def hold_slot_for_support(self, g, p) -> bool:
+        """Leave a battle-area slot empty on the opponent's turn so that next turn a stashed payoff
+        Cookie (Buttercup etc.) can be played from support by an enabler already in reach."""
+        if g.turn_player == p.idx or not p.battle or not self.has_support_engine(g, p):
+            return False
+        if not any(s.card.is_cookie and g.effects(s.card).on_play_from_support for s in p.support):
+            return False
+        enabler_in_play = any(c.card.id in ("BS4-058", "BS7-055") for c in p.battle) or \
+            (p.stage is not None and p.stage.card.id in ("BS7-065", "BS12-048"))
+        enabler_in_hand = any(c.id in ("P-167",) for c in p.hand) and len(p.battle) == 0
+        return enabler_in_play or enabler_in_hand
+
+    def slot_would_unlock_engine(self, g, p) -> bool:
+        """Battle area full, an enabler ready to use, a payoff waiting in support, and a non-enabler
+        LV.2-or-lower Cookie that could step back into support."""
+        if len(p.battle) < 2 or not self.has_support_engine(g, p):
+            return False
+        ready = [c for c in p.battle if c.card.id in ("BS7-055", "BS4-058") and c.used.get(
+            "Pink Supercar" if c.card.id == "BS7-055" else "Blossoming Lyre") != g.turn]
+        payoff = any(s.card.is_cookie and g.effects(s.card).on_play_from_support for s in p.support)
+        movable = [c for c in p.battle if c.level <= 2 and c.card.id not in ("BS7-055", "BS4-058")]
+        return bool(ready) and payoff and bool(movable)
+
+    @staticmethod
     def threat(ck: CookieInPlay) -> float:
         return ck.card.attack_damage + ck.level
 
@@ -69,11 +109,28 @@ class HeuristicAgent:
 
     def choose(self, g, p, purpose, options, optional, ctx):
         o = g.opp(p)
+        if purpose == "replacement" and self.hold_slot_for_support(g, p):
+            return None
+        if purpose == "play_from_support" and self.has_support_engine(g, p):
+            hurt = any(c.remaining_hp <= 2 and c.level <= 2 for c in p.battle)
+            def prio(s):
+                c = s.card
+                if c.name == "Buttercup Cookie":
+                    return 3 if hurt or len(p.battle) >= 1 else 1
+                if g.effects(c).on_play_from_support:
+                    return 2
+                return 0
+            return max(options, key=lambda s: (prio(s), s.card.level, s.card.hp))
         if purpose in ("starting_cookie", "replacement", "play_from_support", "play_from_zone"):
             key = (lambda s: (s.card.level, s.card.hp)) if isinstance(options[0], SupportCard) \
                 else (lambda c: (c.hp, -c.level)) if purpose == "starting_cookie" else (lambda c: (c.level, c.hp))
             return max(options, key=key)
         if purpose == "support":
+            if self.has_support_engine(g, p):
+                payoff = [c for c in options if c.is_cookie and g.effects(c).on_play_from_support]
+                others = [c for c in p.cookies_in_hand() if not g.effects(c).on_play_from_support]
+                if payoff and (p.battle or others):
+                    return max(payoff, key=lambda c: c.level)
             main = self.main_color(p)
             cookies_in_hand = p.cookies_in_hand()
             if not p.battle and len(cookies_in_hand) <= 1:
@@ -104,6 +161,16 @@ class HeuristicAgent:
         if purpose in ("support_to_trash", "support_to_hand"):
             main = self.main_color(p)
             return min(options, key=lambda s: (not s.rested, s.color == main))
+        if purpose == "own_to_support" and self.has_support_engine(g, p):
+            non_enabler = [c for c in options if c.card.id not in ("BS7-055", "BS4-058")]
+            options = non_enabler or options
+            hurt = [c for c in options if c.remaining_hp <= 2]
+            if hurt:
+                return max(hurt, key=lambda c: (c.level, -c.remaining_hp))
+            reusable = [c for c in options if g.effects(c.card).on_play_from_support]
+            if reusable:
+                return min(reusable, key=lambda c: c.remaining_hp)
+            return min(options, key=lambda c: (c.level, c.remaining_hp)) if optional else options[0]
         if purpose == "own_to_support":
             weak = [c for c in options if c.remaining_hp <= 1]
             if weak:
@@ -125,7 +192,8 @@ class HeuristicAgent:
         if purpose in ("trash_to_hand", "view_pick"):
             return max(options, key=lambda c: (c.level if c.is_cookie else 0, self.keep_value(g, p, c)))
         if purpose == "hand_to_support":
-            cookies = [c for c in options if c.is_cookie]
+            payoff = [c for c in options if c.is_cookie and g.effects(c).on_play_from_support]
+            cookies = payoff or [c for c in options if c.is_cookie]
             return max(cookies, key=lambda c: c.level) if cookies else None
         if purpose == "trash_to_support":
             return max(options, key=lambda c: c.level)
@@ -138,7 +206,9 @@ class HeuristicAgent:
             dmg = g.attack_damage(att, tgt)
             if dmg >= tgt.remaining_hp or tgt.level >= 3:
                 traps = [x for x in options if x[0] == "trap"]
-                blocks = [x for x in options if x[0] == "blocker" and x[1].remaining_hp > dmg]
+                # block with a Cookie that survives, or one whose loss costs fewer break-area levels
+                blocks = [x for x in options if x[0] == "blocker"
+                          and (x[1].remaining_hp > dmg or (dmg >= tgt.remaining_hp and x[1].level < tgt.level))]
                 reacts = [x for x in options if x[0] == "reaction"]
                 return (blocks or traps or reacts or [None])[0]
             return None
@@ -150,10 +220,10 @@ class HeuristicAgent:
             return len(p.hand) >= 3
         if purpose == "pay_optional" and cost.startswith("mill"):
             return len(p.deck) > 15
-        if purpose in ("put_on_top", "angel_self_trash"):
+        if purpose in ("put_on_top", "angel_self_trash", "return_to_hand"):
             return False
         if purpose == "clover_swap":
-            return any(c.is_cookie and c.color == "GREEN" and c.level >= 2 for c in p.hand)
+            return any(c.is_cookie and (c.level >= 2 or g.effects(c).on_play_from_support) for c in p.hand)
         if purpose == "pompom_lock":
             return len(p.hand) >= 3
         return True
@@ -170,7 +240,8 @@ class HeuristicAgent:
             from .effects.base import support_cookies
             best_support = max((s.card.level for s in support_cookies(p)), default=0)
             best_hand = max(a.card.level for a in by["play"])
-            if best_support >= best_hand:
+            payoff_waiting = any(g.effects(s.card).on_play_from_support for s in support_cookies(p))
+            if best_support >= best_hand or payoff_waiting:
                 return develop[0]
         if "play" in by:
             return max(by["play"], key=lambda a: (a.card.level, a.card.hp))
@@ -202,11 +273,16 @@ class HeuristicAgent:
         for a in by.get("item", []):
             if g.effects(a.card).item.tag == "rescue" and any(c.remaining_hp <= 1 and c.level <= 2 for c in p.battle):
                 return a
+            if g.effects(a.card).item.tag == "rescue" and self.slot_would_unlock_engine(g, p):
+                return a
             tag = g.effects(a.card).item.tag
             if tag in ("damage", "defense", "removal", "disrupt", "draw", "develop") or (tag == "buff" and can_attack):
                 return a
         if can_attack:
             return max(by["attack"], key=lambda a: self._attack_score(g, a))
+        for a in by.get("item", []):
+            if g.effects(a.card).item.tag == "utility" and len(p.trash) < 15:
+                return a
         for a in by.get("activate", []):
             if a.ability.tag in ("utility", "cycle") and len(p.hand) < 4:
                 if a.ability.name == "Cherry Cola" and not p.cookies_in_hand():
@@ -241,8 +317,12 @@ def evaluate(g, p) -> float:
 
     def resources(pl):
         sup = len(pl.support)
+        stash = 0.0
+        if HeuristicAgent.has_support_engine(g, pl):
+            stash = 1.5 * min(2, sum(1 for s in pl.support if s.card.is_cookie
+                                     and g.effects(s.card).on_play_from_support))
         hand_cookies = len(pl.cookies_in_hand())
-        return (0.9 * min(sup, 7) + 0.3 * max(0, sup - 7)
+        return (stash + 0.9 * min(sup, 7) + 0.3 * max(0, sup - 7)
                 + 0.35 * min(len(pl.hand), 8)
                 + (1.5 if hand_cookies else -3.0))
 
