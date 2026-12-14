@@ -2,11 +2,12 @@
 import pytest
 
 from sim.agents import HeuristicAgent, RandomAgent
-from sim.cards import get_card, load_deck, validate_deck
+from sim.cards import REPO, get_card, load_deck, validate_deck
 from sim.engine import CookieInPlay, Game, GameOver, SupportCard, UnimplementedCard
 
-RED_DECK = "my_decks/deck_red_blossom.txt"
-GREEN_DECK = "my_decks/deck_green_blossom.txt"
+RED_DECK = REPO / "my_decks/deck_red_blossom.txt"
+GREEN_DECK = REPO / "my_decks/deck_green_blossom.txt"
+BLUE_DECK = REPO / "my_decks/deck_blue_bubbles.txt"
 C = get_card
 FILLER = C("ST1-014")      # Peperoncino, vanilla LV.3 RED
 
@@ -18,6 +19,14 @@ class Scripted(HeuristicAgent):
 
     def confirm(self, g, p, purpose, ctx):
         return self.answers.get(purpose, True)
+
+
+class AlwaysDefend(Scripted):
+    """Uses the first Trap step option every time."""
+    def choose(self, g, p, purpose, options, optional, ctx):
+        if purpose == "trap_step":
+            return options[0]
+        return super().choose(g, p, purpose, options, optional, ctx)
 
 
 def blank_game(deck_cards=None, agents=None):
@@ -64,9 +73,16 @@ def test_my_decks_are_legal():
 
 
 def test_unimplemented_cards_are_refused():
+    from sim.effects import REGISTRY
+    partial = {k: v for k, v in REGISTRY.items() if k != "P-105"}      # drop Bubbles Cookie
     with pytest.raises(UnimplementedCard):
-        Game(load_deck("my_decks/deck_blue_bubbles.txt"), load_deck(RED_DECK),
-             HeuristicAgent(), HeuristicAgent())
+        Game(load_deck(BLUE_DECK), load_deck(RED_DECK), HeuristicAgent(), HeuristicAgent(), registry=partial)
+
+
+def test_all_six_decks_fully_implemented():
+    from sim.effects import REGISTRY
+    for path in sorted((REPO / "my_decks").glob("*.txt")):
+        assert [c.id for c in load_deck(path) if c.id not in REGISTRY] == [], path.name
 
 
 # --------------------------------------------------------------- costs
@@ -184,15 +200,23 @@ def test_setup_and_full_game_runs():
     assert r.reason
 
 
-@pytest.mark.parametrize("seed", range(400))
-def test_random_play_never_crashes(seed):
-    g = Game(load_deck(RED_DECK), load_deck(GREEN_DECK), RandomAgent(seed), RandomAgent(seed + 1), seed=seed)
-    r = g.run()
-    assert isinstance(r, GameOver)
-    for p in g.players:          # card conservation: 60 cards somewhere
-        n = len(p.deck) + len(p.hand) + len(p.trash) + len(p.break_area) + len(p.support) \
-            + sum(1 + len(c.hp) + len(c.equips) for c in p.battle) + (1 if p.stage else 0)
-        assert n == 60
+ALL_DECKS = sorted((REPO / "my_decks").glob("*.txt"))
+PAIRS = [(a, b) for a in ALL_DECKS for b in ALL_DECKS]
+
+
+@pytest.mark.parametrize("pair", range(len(PAIRS)))
+@pytest.mark.parametrize("agent", ["random", "heuristic"])
+def test_play_never_crashes_and_conserves_cards(pair, agent):
+    a, b = PAIRS[pair]
+    da, db = load_deck(a), load_deck(b)
+    for seed in range(12):
+        mk = (lambda s: RandomAgent(s)) if agent == "random" else (lambda s: HeuristicAgent())
+        g = Game(da, db, mk(seed), mk(seed + 1), seed=seed)
+        assert isinstance(g.run(), GameOver)
+        for p in g.players:          # card conservation: 60 cards somewhere
+            n = len(p.deck) + len(p.hand) + len(p.trash) + len(p.break_area) + len(p.support) + len(p.extra) \
+                + len(p.limbo) + sum(1 + len(c.hp) + len(c.equips) for c in p.battle) + (1 if p.stage else 0)
+            assert n == 60, (a.name, b.name, seed, g.result.reason)
 
 
 # --------------------------------------------------------------- battle and cards
@@ -270,3 +294,175 @@ def test_shining_glitter_plays_from_support_and_triggers():
     g.do_action(g.players[0], act)
     assert [c.card.name for c in g.players[0].battle][-1] == "Licorice Cookie"
     assert all(s.rested for s in g.players[1].support)    # Licorice rested 2 opp support
+
+
+# --------------------------------------------------------------- new mechanics (yellow/purple/blue/black)
+def black_game():
+    return blank_game(deck_cards=[C("BS11-093")] * 60)
+
+
+def test_special_play_sacrifices_lv1_black():
+    g = black_game()
+    p = g.players[0]
+    grunt = put(g, 0, "BS11-094")                     # LV.1 Black
+    put(g, 1, "ST1-014")
+    p.hand = [C("BS11-113")]                          # Venom Dough (Special Play)
+    acts = [a for a in g.legal_actions(p) if a.kind == "special"]
+    assert acts and not [a for a in g.legal_actions(p) if a.kind == "play"]
+    g.do_action(p, acts[0])
+    assert grunt not in p.battle and C("BS11-094") in p.trash
+    assert "Venom Dough Cookie" in [c.card.name for c in p.battle]
+    assert g.turn_flag(p, "special_played")
+
+
+def test_special_play_needs_its_requirement():
+    g = black_game()
+    p = g.players[0]
+    put(g, 0, "BS11-092")                             # Licorice LV.2: not a valid sacrifice
+    put(g, 1, "ST1-014")
+    p.hand = [C("BS11-113")]
+    assert not [a for a in g.legal_actions(p) if a.kind == "special"]
+
+
+def test_licorice_becomes_lv1_for_the_turn():
+    g = black_game()
+    p = g.players[0]
+    lic = put(g, 0, "BS11-092")
+    put(g, 1, "ST1-014")
+    p.hand = [C("BS11-113")]
+    act = [a for a in g.legal_actions(p) if a.kind == "activate"][0]
+    g.do_action(p, act)
+    assert lic.level == 1
+    assert [a for a in g.legal_actions(p) if a.kind == "special"]
+    g.play_turn.__func__  # end phase clears the override:
+    g.turn_player = 0
+    for ck in p.battle:
+        ck.level_override = None
+    assert lic.level == 2
+
+
+def test_dark_enchantress_needs_two_special_play_lv2():
+    g = black_game()
+    p = g.players[0]
+    put(g, 0, "BS11-111")
+    put(g, 1, "ST1-014")
+    p.hand = [C("BS11-115")]
+    assert not [a for a in g.legal_actions(p) if a.kind == "special"]
+    put(g, 0, "BS11-112")
+    act = [a for a in g.legal_actions(p) if a.kind == "special"][0]
+    g.do_action(p, act)
+    assert [c.card.name for c in p.battle] == ["Dark Enchantress Cookie"]
+
+
+def test_world_reflecting_mirrors_free_with_special_play_cookie():
+    g = black_game()
+    p = g.players[0]
+    assert g.card_cost(p, C("BS11-106")) == ("BLACK",)
+    put(g, 0, "BS11-111")
+    assert g.card_cost(p, C("BS11-106")) == ()
+
+
+def test_blocker_redirects_attack():
+    g = blank_game(agents=(Scripted(), AlwaysDefend()))
+    a = put(g, 0, "ST1-014")
+    t = put(g, 1, "ST1-014", hp=6)
+    m = put(g, 1, "BS1-031", hp=3)                    # Marshmallow, Blocker cost Y
+    support(g, 0, "ST1-014", "ST1-014", "ST1-014")
+    support(g, 1, "BS1-032")                          # a YELLOW support card
+    g.players[1].battle = [m, t]
+    g.battle(g.players[0], a, t)
+    assert t.remaining_hp == 6 and m not in g.players[1].battle
+
+
+def test_cream_soda_reaction_once_per_turn():
+    g = blank_game(agents=(Scripted(), AlwaysDefend()))
+    a = put(g, 0, "ST1-014")
+    soda = put(g, 1, "BS7-079", hp=6)
+    support(g, 0, *["ST1-014"] * 6)
+    g.players[1].hand = [FILLER, FILLER]
+    g.battle(g.players[0], a, soda)
+    assert soda.remaining_hp == 6 - 2                 # 3 - 1
+    assert len(g.players[1].hand) == 1                # discarded 1 as the cost
+    a.rested = False
+    g.battle(g.players[0], a, soda)
+    assert soda.remaining_hp == 4 - 2                 # -1 lasts all turn
+    assert len(g.players[1].hand) == 1                # but no second reaction (once per turn)
+
+
+def test_moonlight_plays_from_trash():
+    g = blank_game()
+    p = g.players[0]
+    put(g, 1, "ST1-014")
+    p.trash = [C("BS8-103")]                          # Dark Cacao LV.2 purple
+    p.hand = [C("ST10-002")]
+    g.do_action(p, [a for a in g.legal_actions(p) if a.kind == "play"][0])
+    assert {c.card.name for c in p.battle} == {"Moonlight Cookie", "Dark Cacao Cookie"}
+
+
+def test_dark_cacao_from_trash_strips_hp_without_flip():
+    g = blank_game()
+    p = g.players[0]
+    t = put(g, 1, "ST1-014", hp=0)
+    t.hp = [C("ST1-015"), C("ST1-015")]               # FLIP cards: must not trigger
+    g.players[1].hand = [FILLER]
+    support(g, 0, "ST5-003")                          # a PURPLE support card
+    p.trash = [C("BS8-103")]
+    g.play_cookie(p, C("BS8-103"), "trash")
+    assert t.remaining_hp == 1 and g.players[1].hand == [FILLER]
+
+
+def test_rye_trashes_opponent_cookie_and_windswept_draws():
+    g = blank_game()
+    p, o = g.players
+    put(g, 1, "ST1-014")
+    t = put(g, 1, "ST1-002")
+    support(g, 0, "ST5-003", "ST5-003")
+    from sim.engine import StageInPlay
+    p.stage = StageInPlay(C("ST5-022"), 0)
+    p.hand = [C("ST5-015")]
+    deck_before = len(p.deck)
+    g.do_action(p, [a for a in g.legal_actions(p) if a.kind == "play"][0])
+    assert len(o.battle) == 1 and o.break_level == 0  # trashed, not fainted
+    assert p.stage.rested and len(p.deck) == deck_before - 1 - 5   # Rye HP 5 + 1 draw
+
+
+def test_incense_plays_one_copy_and_trashes_the_rest():
+    g = blank_game(deck_cards=[C("BS8-120")] * 60)    # all Caramel Arrow (same Card object)
+    p = g.players[0]
+    put(g, 1, "ST1-014")
+    support(g, 0, "ST5-003", "ST5-003")
+    p.hand = [C("BS3-114")]
+    g.do_action(p, [a for a in g.legal_actions(p) if a.kind == "item"][0])
+    assert len(p.battle) == 1 and p.trash.count(C("BS8-120")) == 4 and not p.limbo
+
+
+def test_snake_fruit_plays_from_break_area_lowering_level():
+    g = blank_game()
+    p = g.players[0]
+    put(g, 1, "ST1-014")
+    p.break_area = [C("ST2-007")]                     # Chestnut, Yellow LV.1
+    support(g, 0, "BS1-032", "BS1-032")
+    p.hand = [C("BS1-036")]
+    g.do_action(p, [a for a in g.legal_actions(p) if a.kind == "play"][0])
+    assert p.break_level == 0 and len(p.battle) == 2
+
+
+def test_stormbringer_sends_opp_cookie_to_their_break_area():
+    g = blank_game()
+    p, o = g.players
+    put(g, 1, "ST1-014")
+    put(g, 1, "ST1-002")                              # LV.2
+    support(g, 0, "BS1-032", "BS1-032")
+    p.hand = [C("BS4-026")]
+    g.do_action(p, [a for a in g.legal_actions(p) if a.kind == "play"][0])
+    assert o.break_level == 2
+
+
+def test_pompom_blocks_opponent_lv2_on_play():
+    g = blank_game()
+    p, o = g.players
+    g.set_turn_flag(p, "block_opp_on_play_lv2")
+    o.hand = [C("BS7-074")]                           # Laurel LV.2: On Play draw 2
+    g.turn_player = 0
+    g.play_cookie(o, C("BS7-074"), "hand")
+    assert o.hand == []

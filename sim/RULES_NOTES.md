@@ -43,7 +43,7 @@ comes up, the official document wins; update the engine and this file together.
 
 ## Card text conventions found in the data
 
-| Token | Meaning used by the engine |
+| Text | Meaning used by the engine |
 |---|---|
 | `{ap}` | On Play |
 | `{mob}` | Activate (Main Phase) |
@@ -53,6 +53,8 @@ comes up, the official document wins; update the engine and this file together.
 | `{da}` | "deals damage" icon before X |
 | `<...>`, `《...》` | Cost |
 | Type `FLIP` | A Cookie with a FLIP ability (has LV, HP, attack); counts as a Cookie everywhere. |
+| `【Special Play】` | Cookie can only be played by paying its Special Play requirement (4-10), never normally or as a setup Cookie. |
+| Item/Trap/Stage cost | Read from `attackText`, or from `description` when that is empty (BS11 cards). |
 
 ## Assumptions to confirm
 
@@ -71,3 +73,17 @@ comes up, the official document wins; update the engine and this file together.
    makes the player who is refreshing lose.
 10. **Hand size** has no limit (not covered by the rules page).
 11. A game that reaches 200 turns is recorded as a draw (safety stop, not a rule).
+12. **FLIP text that repeats the attack** (Wizard P-057, Popping Candy P-069, Angel P-061 show only
+    "<cost> attack name"): pay the cost, deal the attack's damage to one opposing Cookie. Angel's
+    attack "Then" part is not repeated.
+13. **Effect moves to the break area count as fainting** (Olive, Timekeeper, Stormbringer, Cream Jelly
+    Worm), so "when this Cookie faints" triggers. Moves to the trash or deck do not.
+14. **"Does not have 【Skill】"** (Cream Jelly Worm) = the card has no named skill ({sk} ...) in the data.
+15. **Windswept Valley** triggers whenever one of the *opponent's* Cookies goes from their battle area
+    to the trash by an effect, whoever caused it.
+16. **Special Play costs** (sacrificing your own Cookies) open battle-area slots like any other
+    departure, so the turn player may fill them.
+17. **Cream Soda's "when your opponent's Cookie attacks"** is offered in the Trap step as an
+    alternative to a Trap (7-1-2 lets the defender do one or the other).
+18. **Pom-pom Dough's lock** ("your opponent cannot activate On Play for LV.2+ Cookies") lasts the
+    rest of your turn, so it only affects replacement plays your opponent makes on your turn.

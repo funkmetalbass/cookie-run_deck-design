@@ -54,6 +54,15 @@ class Card:
     def has_kw(self, kw: str) -> bool:
         return kw.lower() in self.keywords
 
+    @property
+    def has_special_play(self) -> bool:
+        return "【Special Play】" in (self.raw.get("description") or "")
+
+    @property
+    def has_skill(self) -> bool:
+        """Cards printed with a named skill ({sk} ...) have 【Skill】."""
+        return bool((self.raw.get("skillName") or "").strip())
+
 
 def _int(v) -> int:
     try:
@@ -85,7 +94,9 @@ def _from_raw(c: dict) -> Card:
     if ctype in COOKIE_TYPES or ctype == "EXTRA":
         attack_cost, attack_damage = _parse_attack(c.get("attackText"))
     else:
-        m = _COST_BLOCK.match((c.get("attackText") or "").replace("\r", ""))
+        # Item/Trap/Stage text sits in attackText for most sets, description for BS11+
+        text = (c.get("attackText") or "").strip() or (c.get("description") or "")
+        m = _COST_BLOCK.match(text.replace("\r", ""))
         play_cost = parse_cost(m.group(1)) if m else ()
     return Card(
         id=base_id(c["id"]), name=c["name"], type=ctype, color=(c.get("color") or "").upper(),

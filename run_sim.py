@@ -1,24 +1,33 @@
 """Run games between two decks.
 
-    python -m sim.run my_decks/deck_red_blossom.txt my_decks/deck_green_blossom.txt -n 200
-    python -m sim.run RED GREEN -n 1 --log          # print one game's play-by-play
+    python run_sim.py my_decks/deck_red_blossom.txt my_decks/deck_green_blossom.txt -n 200
+    python run_sim.py RED GREEN -n 1 --log          # print one game's play-by-play
+    python run_sim.py --all -n 500 --csv results.csv # every pairing (round robin)
+
+Works from any folder: deck names are looked up in this repo's my_decks/.
 """
 from __future__ import annotations
 
 import argparse
 import collections
 import glob
+import sys
 import time
+from pathlib import Path
 
-from .agents import HeuristicAgent, RandomAgent
-from .cards import load_deck, validate_deck
-from .engine import Game
+REPO = Path(__file__).resolve().parent
+sys.path.insert(0, str(REPO))
+
+from sim.agents import HeuristicAgent, RandomAgent  # noqa: E402
+from sim.cards import load_deck, validate_deck  # noqa: E402
+from sim.engine import Game  # noqa: E402
 
 
 def resolve_deck(arg: str) -> str:
     if arg.endswith(".txt"):
-        return arg
-    hits = glob.glob(f"my_decks/*{arg.lower()}*.txt")
+        p = Path(arg)
+        return str(p if p.exists() else REPO / arg)
+    hits = glob.glob(str(REPO / "my_decks" / f"*{arg.lower()}*.txt"))
     if len(hits) != 1:
         raise SystemExit(f"Deck {arg!r} matched {hits}")
     return hits[0]
@@ -46,19 +55,58 @@ def play_match(path_a, path_b, n=100, seed=0, agent="heuristic", verbose=False):
     return wins, reasons, turns
 
 
+def short(path) -> str:
+    return Path(path).stem.replace("deck_", "")
+
+
+def round_robin(n, seed, agent, csv_path=None):
+    """Every pairing of decks in my_decks/ (A vs B, A != B), n games each, first player alternating."""
+    paths = sorted(glob.glob(str(REPO / "my_decks" / "*.txt")))
+    names = [short(p) for p in paths]
+    rate = {}
+    rows = []
+    t0 = time.time()
+    for i, pa in enumerate(paths):
+        for pb in paths[i + 1:]:
+            wins, reasons, turns = play_match(pa, pb, n, seed, agent)
+            decided = wins[0] + wins[1]
+            r = wins[0] / decided if decided else 0.5
+            rate[(short(pa), short(pb))], rate[(short(pb), short(pa))] = r, 1 - r
+            rows.append((short(pa), short(pb), n, wins[0], wins[1], wins[None], sum(turns) / len(turns)))
+    width = max(len(x) for x in names)
+    print(f"Round robin, {n} games per pairing, {agent} AI ({time.time() - t0:.0f}s). Row deck's win rate vs column deck.\n")
+    print(" " * (width + 2) + "".join(f"{x[:10]:>11}" for x in names) + "     overall")
+    for a in names:
+        cells = [rate.get((a, b)) for b in names]
+        overall = sum(c for c in cells if c is not None) / (len(names) - 1)
+        print(f"{a:<{width}}  " + "".join(f"{'-':>11}" if c is None else f"{c:>11.0%}" for c in cells) + f"{overall:>12.0%}")
+    if csv_path:
+        with open(csv_path, "w", newline="") as f:
+            w = __import__("csv").writer(f)
+            w.writerow(["deck_a", "deck_b", "games", "a_wins", "b_wins", "draws", "avg_turns"])
+            w.writerows(rows)
+        print(f"\nwrote {csv_path}")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("deck_a")
-    ap.add_argument("deck_b")
+    ap.add_argument("deck_a", nargs="?")
+    ap.add_argument("deck_b", nargs="?")
+    ap.add_argument("--all", action="store_true", help="round robin of every deck in my_decks/")
+    ap.add_argument("--csv", help="with --all: write per-pairing results to this CSV file")
     ap.add_argument("-n", type=int, default=100)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--agent", choices=["heuristic", "random"], default="heuristic")
     ap.add_argument("--log", action="store_true")
     a = ap.parse_args()
+    if a.all:
+        return round_robin(a.n, a.seed, a.agent, a.csv)
+    if not (a.deck_a and a.deck_b):
+        ap.error("give two decks, or --all")
     pa, pb = resolve_deck(a.deck_a), resolve_deck(a.deck_b)
     t0 = time.time()
     wins, reasons, turns = play_match(pa, pb, a.n, a.seed, a.agent, a.log)
-    print(f"{pa} vs {pb}: {a.n} games in {time.time() - t0:.1f}s")
+    print(f"{Path(pa).name} vs {Path(pb).name}: {a.n} games in {time.time() - t0:.1f}s")
     print(f"  A wins {wins[0]} ({wins[0] / a.n:.0%})  B wins {wins[1]} ({wins[1] / a.n:.0%})  draws {wins[None]}")
     print(f"  avg turns {sum(turns) / len(turns):.1f}")
     for r, c in reasons.most_common():

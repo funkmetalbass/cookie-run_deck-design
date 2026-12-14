@@ -39,6 +39,7 @@ class CookieInPlay:
     played_from: str = "hand"
     uid: int = field(default_factory=lambda: next(_uid))
     used: dict = field(default_factory=dict)       # ability key -> turn used (Once Per Turn)
+    level_override: int | None = None              # "the LV. of this Cookie becomes X" (this turn)
 
     @property
     def remaining_hp(self) -> int:
@@ -46,7 +47,7 @@ class CookieInPlay:
 
     @property
     def level(self) -> int:
-        return self.card.level
+        return self.card.level if self.level_override is None else self.level_override
 
     def __repr__(self):
         return f"{self.card.name}[{self.remaining_hp}hp{' R' if self.rested else ''}]"
@@ -98,6 +99,7 @@ class Player:
     support: list = field(default_factory=list)
     stage: StageInPlay | None = None
     extra: list = field(default_factory=list)
+    limbo: list = field(default_factory=list)      # cards being viewed/resolved, not yet placed
     name: str = ""
 
     @property
@@ -112,7 +114,7 @@ class Player:
 
 
 def _special_play(card: Card) -> bool:
-    return "【Special Play】" in (card.raw.get("description") or "")
+    return card.has_special_play
 
 
 @dataclass
@@ -170,6 +172,11 @@ class Game:
 
     def effects(self, card: Card):
         return self.reg[card.id]
+
+    def card_cost(self, p: Player, card: Card) -> tuple:
+        """Play/activation cost of an Item, Trap or Stage (cards can override, e.g. reductions)."""
+        eff = self.reg[card.id]
+        return tuple(eff.cost_fn(self, p)) if eff.cost_fn else card.play_cost
 
     def choose(self, p: Player, purpose: str, options: list, optional: bool = True, **ctx):
         """Ask p's agent to pick one option (None allowed if optional)."""
@@ -268,6 +275,11 @@ class Game:
             p.hand.remove(card)
         elif from_zone == "support":
             p.support.remove(support_card)
+        elif from_zone == "trash":
+            p.trash.remove(card)
+        elif from_zone == "break":
+            p.break_area.remove(card)
+        # from_zone "deck": caller already took the card off the deck
         ck = CookieInPlay(card=card, owner=p.idx, played_turn=self.turn, played_from=from_zone)
         p.battle.append(ck)
         for _ in range(card.hp):
@@ -275,10 +287,16 @@ class Game:
         self.say(f"P{p.idx} plays {card.name} from {from_zone}")
         if triggers and not self.in_setup:
             eff = self.effects(card)
-            if eff.on_play:
+            blocked = self.turn_flag(self.opp(p), "block_opp_on_play_lv2") and card.level >= 2
+            if eff.on_play and not blocked:
+                self.say(f"effect: on_play {card.name}")
                 eff.on_play(self, p, ck)
             if from_zone == "support" and eff.on_play_from_support:
+                self.say(f"effect: on_play_from_support {card.name}")
                 eff.on_play_from_support(self, p, ck)
+            if from_zone == "trash" and eff.on_play_from_trash:
+                self.say(f"effect: on_play_from_trash {card.name}")
+                eff.on_play_from_trash(self, p, ck)
         return ck
 
     def leave_battle(self, ck: CookieInPlay, to: str, rested: bool = False):
@@ -301,6 +319,13 @@ class Game:
         elif to == "deck_bottom":
             p.deck.insert(0, ck.card)
         self.pending_replace[p.idx] += 1
+        if to == "trash":
+            for sp in self.players:
+                if sp.stage:
+                    hook = self.effects(sp.stage.card).on_cookie_trashed
+                    if hook:
+                        self.say(f"effect: on_cookie_trashed {sp.stage.card.name}")
+                        hook(self, sp, sp.stage, ck)
 
     def faint(self, ck: CookieInPlay):
         """10-2-1: Cookie to break area."""
@@ -312,8 +337,33 @@ class Game:
         eff = self.effects(ck.card)
         self.leave_battle(ck, "break")
         if eff.on_faint:
+            self.say(f"effect: on_faint {ck.card.name}")
             eff.on_faint(self, p, ck)
         self.check_defeat()
+
+    def hp_to_trash(self, ck: CookieInPlay, n: int = 1):
+        """'Place N cards from the top of that Cookie's HP into the trash' (not damage, no FLIP)."""
+        p = self.owner(ck)
+        for _ in range(n):
+            if ck not in p.battle or not ck.hp:
+                break
+            p.trash.append(ck.hp.pop())
+            if not ck.hp:
+                self.faint(ck)
+
+    def mill(self, p: Player, n: int):
+        """Top N cards of deck to trash."""
+        for _ in range(n):
+            p.trash.append(self.take_top(p))
+
+    def view_top(self, p: Player, n: int) -> list:
+        """Take the top N cards off the deck into limbo; the caller places them, then calls end_view."""
+        for _ in range(n):
+            p.limbo.append(self.take_top(p))
+        return list(p.limbo)
+
+    def end_view(self, p: Player):
+        p.limbo = []
 
     def top_to_support(self, p: Player, rested: bool):
         p.support.append(SupportCard(self.take_top(p), rested=rested))
@@ -334,7 +384,8 @@ class Game:
             src_p = self.owner(source)
             for holder in src_p.battle:
                 bonus = self.effects(holder.card).effect_dmg_bonus
-                if bonus:
+                if bonus and bonus(self, src_p, source, holder):
+                    self.say(f"effect: effect_dmg_bonus {holder.card.name}")
                     amount += bonus(self, src_p, source, holder)
         amount = max(0, amount)
         dealt = 0
@@ -381,7 +432,10 @@ class Game:
         dmg = attacker.card.attack_damage + self.mod_sum(attacker, "atk_out")
         cont = self.effects(attacker.card).atk_bonus
         if cont:
-            dmg += cont(self, self.owner(attacker), attacker)
+            bonus = cont(self, self.owner(attacker), attacker)
+            if bonus and self.verbose and self.battle_fainted == [] and getattr(self, "_logging_attack", False):
+                self.say(f"effect: atk_bonus {attacker.card.name}")
+            dmg += bonus
         dmg += self.mod_sum(target, "dmg_in")
         return max(0, dmg)
 
@@ -463,10 +517,12 @@ class Game:
                 continue
             seen.add(c.id)
             eff = self.reg[c.id]
-            if c.type == "ITEM" and eff.item and self.can_pay(p, c.play_cost) and eff.item.can(self, p):
+            if c.type == "ITEM" and eff.item and self.can_pay(p, self.card_cost(p, c)) and eff.item.can(self, p):
                 acts.append(Action("item", card=c))
-            if c.type == "STAGE" and self.can_pay(p, c.play_cost):
+            if c.type == "STAGE" and self.can_pay(p, self.card_cost(p, c)):
                 acts.append(Action("stage", card=c))
+            if c.is_cookie and c.has_special_play and eff.special_play and eff.special_play.can(self, p):
+                acts.append(Action("special", card=c))
         sources = list(p.battle) + ([p.stage] if p.stage else [])
         for src in sources:
             for ab in self.effects(src.card).activates:
@@ -500,12 +556,17 @@ class Game:
         elif a.kind == "item":
             eff = self.effects(a.card)
             p.hand.remove(a.card)
-            self.pay(p, a.card.play_cost)
+            self.pay(p, self.card_cost(p, a.card))
             p.trash.append(a.card)                 # 8-3-2: to trash, then resolve
             eff.item.run(self, p)
+        elif a.kind == "special":
+            # 4-10: pay the Special Play requirement, then the Cookie is played
+            self.effects(a.card).special_play.pay(self, p)
+            self.set_turn_flag(p, "special_played")
+            self.play_cookie(p, a.card, "hand")
         elif a.kind == "stage":
             p.hand.remove(a.card)
-            self.pay(p, a.card.play_cost)
+            self.pay(p, self.card_cost(p, a.card))
             if p.stage:
                 p.trash.append(p.stage.card)       # 3-6-4-1
             p.stage = StageInPlay(a.card, p.idx)
@@ -531,8 +592,13 @@ class Game:
         options = []
         for c in {c.id: c for c in o.hand if c.type == "TRAP"}.values():
             tr = self.effects(c).trap
-            if tr and self.can_pay(o, c.play_cost) and tr.can(self, o, attacker, target):
+            if tr and self.can_pay(o, self.card_cost(o, c)) and tr.can(self, o, attacker, target):
                 options.append(("trap", c))
+        for ck in o.battle:
+            rx = self.effects(ck.card).reaction
+            if rx and not (rx.once_per_turn and ck.used.get("reaction") == self.turn) \
+                    and self.can_pay(o, rx.cost) and rx.can(self, o, ck, attacker, target):
+                options.append(("reaction", ck))
         for ck in o.battle:
             bl = self.effects(ck.card).blocker
             if ck is not target and bl and bl.can(self, o, ck):
@@ -541,10 +607,17 @@ class Game:
         if pick and pick[0] == "trap":
             c = pick[1]
             o.hand.remove(c)
-            self.pay(o, c.play_cost)
+            self.pay(o, self.card_cost(o, c))
             o.trash.append(c)
             self.say(f"P{o.idx} uses Trap {c.name}")
             self.effects(c).trap.run(self, o, attacker, target)
+        elif pick and pick[0] == "reaction":
+            ck = pick[1]
+            rx = self.effects(ck.card).reaction
+            self.pay(o, rx.cost)
+            ck.used["reaction"] = self.turn
+            self.say(f"P{o.idx} reacts with {ck.card.name}")
+            rx.run(self, o, ck, attacker, target)
         elif pick and pick[0] == "blocker":
             ck = pick[1]
             self.effects(ck.card).blocker.pay(self, o, ck)
@@ -552,11 +625,14 @@ class Game:
             target = ck
         # 7-1-3 damage step
         if attacker in p.battle and target in o.battle:
+            self._logging_attack = True
             dmg = self.attack_damage(attacker, target)
+            self._logging_attack = False
             self.say(f"{attacker.card.name} attacks {target.card.name} for {dmg}")
             self.deal_damage(target, dmg, source=attacker, kind="attack")
             then = self.effects(attacker.card).attack_then
             if then and attacker in p.battle:
+                self.say(f"effect: attack_then {attacker.card.name}")
                 then(self, p, attacker, target)
         # 7-1-4 end battle
         self.mods = [m for m in self.mods if not m.battle_only]
@@ -593,8 +669,12 @@ class Game:
         for ck in list(p.battle):
             eff = self.effects(ck.card)
             if eff.on_turn_end:
+                self.say(f"effect: on_turn_end {ck.card.name}")
                 eff.on_turn_end(self, p, ck)
         self.mods = [m for m in self.mods if m.until_turn is None or m.until_turn > self.turn]
+        for pl in self.players:
+            for ck in pl.battle:
+                ck.level_override = None
         self.check_defeat()
 
     def run(self) -> GameOver:

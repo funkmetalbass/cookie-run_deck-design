@@ -69,7 +69,7 @@ class HeuristicAgent:
 
     def choose(self, g, p, purpose, options, optional, ctx):
         o = g.opp(p)
-        if purpose in ("starting_cookie", "replacement", "play_from_support"):
+        if purpose in ("starting_cookie", "replacement", "play_from_support", "play_from_zone"):
             key = (lambda s: (s.card.level, s.card.hp)) if isinstance(options[0], SupportCard) \
                 else (lambda c: (c.hp, -c.level)) if purpose == "starting_cookie" else (lambda c: (c.level, c.hp))
             return max(options, key=key)
@@ -111,18 +111,43 @@ class HeuristicAgent:
             return None if optional else min(options, key=lambda c: (c.remaining_hp, c.level))
         if purpose == "rest_opp_support":
             return options[0]
+        if purpose in ("remove_opp", "rest_opp"):
+            cookies = [c for c in options if isinstance(c, CookieInPlay)]
+            if not cookies:
+                return options[0]                       # a Stage
+            return max(cookies, key=lambda c: (c.level, self.threat(c), c.remaining_hp))
+        if purpose == "sacrifice_own":
+            return min(options, key=lambda c: (c.level, c.remaining_hp, c.card.attack_damage))
+        if purpose == "hand_to_break":
+            return min(options, key=lambda c: (c.level, self.keep_value(g, p, c)))
+        if purpose == "break_to_trash":
+            return max(options, key=lambda c: c.level)
+        if purpose in ("trash_to_hand", "view_pick"):
+            return max(options, key=lambda c: (c.level if c.is_cookie else 0, self.keep_value(g, p, c)))
+        if purpose == "hand_to_deck":
+            return min(options, key=lambda c: self.keep_value(g, p, c))
+        if purpose == "set_active":
+            return max(options, key=self.threat)
         if purpose == "trap_step":
             att, tgt = ctx["attacker"], ctx["target"]
             dmg = g.attack_damage(att, tgt)
             if dmg >= tgt.remaining_hp or tgt.level >= 3:
                 traps = [x for x in options if x[0] == "trap"]
                 blocks = [x for x in options if x[0] == "blocker" and x[1].remaining_hp > dmg]
-                return (blocks or traps or [None])[0]
+                reacts = [x for x in options if x[0] == "reaction"]
+                return (blocks or traps or reacts or [None])[0]
             return None
         return options[0]
 
     def confirm(self, g, p, purpose, ctx):
-        if purpose == "pay_optional" and ctx.get("cost") == "discard 1":
+        cost = str(ctx.get("cost", ""))
+        if purpose == "pay_optional" and cost.startswith("discard"):
+            return len(p.hand) >= 3
+        if purpose == "pay_optional" and cost.startswith("mill"):
+            return len(p.deck) > 15
+        if purpose in ("put_on_top", "angel_self_trash"):
+            return False
+        if purpose == "pompom_lock":
             return len(p.hand) >= 3
         return True
 
@@ -130,6 +155,16 @@ class HeuristicAgent:
         by = {}
         for a in actions:
             by.setdefault(a.kind, []).append(a)
+        if "special" in by:
+            return max(by["special"], key=lambda a: a.card.level)
+        # play from support first when it brings a better Cookie than the hand can (green's engine)
+        develop = [a for a in by.get("activate", []) if a.ability.tag == "develop"]
+        if develop and "play" in by:
+            from .effects.base import support_cookies
+            best_support = max((s.card.level for s in support_cookies(p)), default=0)
+            best_hand = max(a.card.level for a in by["play"])
+            if best_support >= best_hand:
+                return develop[0]
         if "play" in by:
             return max(by["play"], key=lambda a: (a.card.level, a.card.hp))
         if "stage" in by and p.stage is None:
@@ -141,17 +176,34 @@ class HeuristicAgent:
             if ab.tag == "buff" and not (isinstance(a.source, CookieInPlay) and not a.source.rested
                                          and g.opp(p).battle and g.can_pay(p, a.source.card.attack_cost)):
                 continue
-            if ab.tag in ("damage", "develop", "buff", "ramp"):
+            if ab.tag in ("damage", "develop", "buff", "ramp", "removal"):
+                return a
+            if ab.tag == "draw_risky":
+                low = [c for c in p.hand if c.is_cookie and c.level == 1]
+                if low and p.break_level + 1 <= 5 and len(p.hand) <= 5:
+                    return a
+            if ab.tag == "enable_sp":
+                lv1_black = [c for c in p.battle if c.level == 1 and c.card.color == "BLACK"]
+                if not lv1_black and any(c.has_special_play and c.level == 2 for c in p.hand):
+                    return a
+            if ab.tag == "untap" and a.source.rested and g.can_pay(p, a.source.card.attack_cost + ab.cost) \
+                    and g.opp(p).battle:
+                return a
+            if ab.tag == "mill" and len(p.trash) < 15 and len(p.deck) > 20:
                 return a
         can_attack = "attack" in by
         for a in by.get("item", []):
+            if g.effects(a.card).item.tag == "rescue" and any(c.remaining_hp <= 1 and c.level <= 2 for c in p.battle):
+                return a
             tag = g.effects(a.card).item.tag
-            if tag == "damage" or (tag == "buff" and can_attack) or tag == "defense":
+            if tag in ("damage", "defense", "removal", "disrupt", "draw", "develop") or (tag == "buff" and can_attack):
                 return a
         if can_attack:
             return max(by["attack"], key=lambda a: self._attack_score(g, a))
         for a in by.get("activate", []):
-            if a.ability.tag == "utility" and len(p.hand) < 4:
+            if a.ability.tag in ("utility", "cycle") and len(p.hand) < 4:
+                if a.ability.name == "Cherry Cola" and not p.cookies_in_hand():
+                    continue
                 return a
         return by["end"][0]
 

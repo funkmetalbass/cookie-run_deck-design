@@ -61,11 +61,32 @@ class Blocker:
 
 
 @dataclass
+class Reaction:
+    """'When your opponent's Cookie attacks' abilities, used in the Trap step (7-1-2)."""
+    run: Callable                      # run(g, p, ck, attacker, target)
+    can: Callable = _true              # can(g, p, ck, attacker, target)
+    cost: tuple = ()
+    once_per_turn: bool = False
+
+
+@dataclass
+class SpecialPlay:
+    """【Special Play】 requirement (4-10): can(g, p) and pay(g, p)."""
+    can: Callable
+    pay: Callable
+
+
+@dataclass
 class CardEffects:
     on_play: Optional[Callable] = None                # (g, p, ck)
     on_play_from_support: Optional[Callable] = None   # (g, p, ck)
     on_faint: Optional[Callable] = None               # (g, p, ck)
     on_turn_end: Optional[Callable] = None            # (g, p, ck)
+    on_play_from_trash: Optional[Callable] = None     # (g, p, ck)
+    on_cookie_trashed: Optional[Callable] = None      # stages: (g, stage_owner, stage, ck)
+    reaction: Optional[Reaction] = None
+    special_play: Optional[SpecialPlay] = None
+    cost_fn: Optional[Callable] = None                # (g, p) -> cost tuple, overrides printed cost
     activates: list = field(default_factory=list)
     attack_then: Optional[Callable] = None            # (g, p, attacker, target)
     flip: Optional[Flip] = None
@@ -163,3 +184,45 @@ FLIP_DISCARD_GAIN_HP = Flip(
     run=lambda g, p, host: discard(g, p) and g.gain_hp(host, 1),
 )
 FLIP_DRAW_1 = Flip(run=lambda g, p, host: g.draw(p, 1))
+
+
+def flip_attack(cost, damage):
+    """FLIP text that repeats the card's attack ('<{Y}{Y}> The Essence of Magic'): pay the cost and
+    deal the attack's damage to one opposing Cookie (see RULES_NOTES assumption 12)."""
+    def run(g, p, host):
+        if opp_cookies(g, p) and optional_pay(g, p, cost, why="ping"):
+            ping(g, p, None, damage)
+    return Flip(can=lambda g, p, host: g.can_pay(p, cost) and bool(opp_cookies(g, p)), run=run)
+
+
+def discard_matching(g, p, pred, purpose="discard") -> bool:
+    """Cost 'Discard 1 <kind of> card'. False if none."""
+    opts = [c for c in p.hand if pred(c)]
+    if not opts:
+        return False
+    c = g.choose(p, purpose, opts, optional=False)
+    p.hand.remove(c)
+    p.trash.append(c)
+    return True
+
+
+def remove_cookie(g, p, ck, to):
+    """Move a Cookie out of the battle area by effect. to='break' counts as fainting."""
+    if to == "break":
+        g.faint(ck)
+    else:
+        g.leave_battle(ck, to)
+
+
+def play_from(g, p, zone_cards, zone, purpose="play_from_zone", optional=True):
+    """'Play up to 1 <kind of> Cookie from your <zone>.'"""
+    if len(p.battle) >= 2 or not zone_cards:
+        return None
+    c = g.choose(p, purpose, zone_cards, optional=optional)
+    if c is None:
+        return None
+    return g.play_cookie(p, c, zone)
+
+
+def is_arena(card):
+    return card.has_kw("arena")

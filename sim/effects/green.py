@@ -43,7 +43,7 @@ for _id, _name in (("ST3-002", "Strawberry Crepe"), ("ST3-005", "Blackberry")):
 # Ancient Healer's Gaze (ST3-016): own LV.2-or-lower Cookie -> support, active
 _lv2 = lambda c: c.level <= 2
 register("ST3-016", item=Item(
-    tag="utility", can=lambda g, p: bool(own_cookies(g, p, _lv2)),
+    tag="rescue", can=lambda g, p: bool(own_cookies(g, p, _lv2)),
     run=lambda g, p: g.leave_battle(g.choose(p, "own_to_support", own_cookies(g, p, _lv2),
                                              optional=False), "support", rested=False)))
 
