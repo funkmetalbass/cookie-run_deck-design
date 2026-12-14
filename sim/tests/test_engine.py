@@ -524,3 +524,30 @@ def test_refresh_with_only_one_cookie_in_trash_loses():
     with pytest.raises(GameOver) as e:
         g.draw(p, 1)
     assert e.value.winner == 1
+
+
+def test_fast_can_pay_matches_payment_plan():
+    import random
+    rng = random.Random(0)
+    colors = ["ST1-014", "ST3-013", "BS1-032", "ST5-003", "BS7-108", "BS11-093"]   # R G Y P PURE K
+    g = blank_game()
+    p = g.players[0]
+    for _ in range(3000):
+        p.support = [SupportCard(C(rng.choice(colors)), rested=rng.random() < 0.3) for _ in range(rng.randrange(8))]
+        cost = tuple(rng.choice(["RED", "GREEN", "YELLOW", "PURPLE", "BLACK", "MIX", "MIX"]) for _ in range(rng.randrange(5)))
+        red = tuple(rng.choice(["RED", "GREEN"]) for _ in range(rng.randrange(2)))
+        assert g.can_pay(p, cost, red) == (g.payment_plan(p, cost, red) is not None), (cost, red)
+
+
+def test_planning_copy_draws_are_uniform_and_conserve_cards():
+    g = Game(load_deck(RED_DECK), load_deck(GREEN_DECK), HeuristicAgent(), HeuristicAgent(), seed=2)
+    g.setup()
+    import collections
+    firsts = collections.Counter()
+    n = len(g.players[0].deck)
+    for s in range(300):
+        c = g.clone(viewer=0, seed=s)
+        firsts[c.take_top(c.players[0]).id] += 1
+        assert len(c.players[0].deck) == n - 1
+    assert len(firsts) > 5                      # not always the real top card
+    assert len(g.players[0].deck) == n          # the original game is untouched

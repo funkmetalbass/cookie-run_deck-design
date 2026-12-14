@@ -54,14 +54,9 @@ class Card:
     def has_kw(self, kw: str) -> bool:
         return kw.lower() in self.keywords
 
-    @property
-    def has_special_play(self) -> bool:
-        return "【Special Play】" in (self.raw.get("description") or "")
-
-    @property
-    def has_skill(self) -> bool:
-        """Cards printed with a named skill ({sk} ...) have 【Skill】."""
-        return bool((self.raw.get("skillName") or "").strip())
+    # precomputed in _from_raw (card text searches were a hot spot)
+    has_special_play: bool = False
+    has_skill: bool = False                  # printed with a named skill ({sk} ...) = has 【Skill】
 
 
 def _int(v) -> int:
@@ -103,6 +98,8 @@ def _from_raw(c: dict) -> Card:
         level=_int(c.get("cardLevel")), hp=_int(c.get("hp")), keywords=kws,
         attack_cost=attack_cost, attack_damage=attack_damage, play_cost=play_cost,
         is_extra=str(c.get("isExtra")) == "1", raw=c,
+        has_special_play="【Special Play】" in (c.get("description") or ""),
+        has_skill=bool((c.get("skillName") or "").strip()),
     )
 
 

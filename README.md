@@ -10,7 +10,10 @@ python run_sim.py RED GREEN -n 1000          # win rates (deck names match my_de
 python run_sim.py RED GREEN -n 1 --log       # one game, play by play
 python run_sim.py RED GREEN --agent heuristic  # faster rule-of-thumb AI instead of the default lookahead
 python run_sim.py RED GREEN --agent random   # random players (engine stress test)
-python run_sim.py --all -n 1000 --csv rr.csv  # round robin of every deck, optional CSV
+python run_sim.py --all -n 1000 --csv rr.csv  # round robin of every deck, optional CSV (all CPU cores)
+python compare_decks.py green new_green.txt   # compare deck versions head to head vs the pool
+python tune_ai.py                             # self-play tuning of the AI's evaluation weights
+python compare_ai.py                          # check tuned weights vs defaults
 python -m pytest sim/tests -q                # rule and card tests
 ```
 
@@ -39,15 +42,37 @@ with a condition or an unusual cost.
 
 ## The AI
 
-`LookaheadAgent` plans one turn ahead. At every main-phase choice, and when picking a support card,
-it tries each legal option on a copy of the game, finishes the rest of its turn with the
-rule-of-thumb policy, and scores the position. The score counts break-area LV (weighted more
-heavily near 10), board strength, support and hand size, and what the opponent's Cookies could
-knock out on their next turn with the energy they will have. Each option is averaged over 2 copies,
-and in each copy the cards the player can't see (both decks and the opponent's hand) are
-reshuffled, so it never plans around hidden information. Target choices, Traps and Blockers still
-use the rule-of-thumb rules.
+`LookaheadAgent` (the default) plans one turn ahead:
+- **Own turn:** at every main-phase choice, and when picking a support card, it tries each legal option on
+  a copy of the game, finishes the turn with the rule-of-thumb policy, and scores the position.
+- **Opponent's turn:** in the Trap step (Trap, reaction, Blocker, or nothing) and when choosing a
+  replacement Cookie after a faint (or leaving the slot empty), it tries each option on a copy, lets the
+  opponent finish their turn, and scores the result from its own side.
+- **Scoring** counts break-area LV (heavier near 10), board strength, support and hand, Cookies waiting in
+  support for support-play decks, and what the opponent could knock out next turn. Weights live in
+  `sim/agents.py` (`DEFAULT_WEIGHTS`) and can be tuned with `tune_ai.py`.
+- **Hidden information:** each copy reshuffles what the player can't see (both decks, the opponent's hand),
+  and every option is averaged over 2 copies.
+- Target choices inside effects still use the rule-of-thumb rules.
 
-In mirror matches it beats `HeuristicAgent` about 66% of the time (55–75% depending on the deck).
-Simulating the opponent's whole next turn was tried and played *worse* (60%): with random draws
-that rollout added more noise than information.
+Measured in mirror matches: the opponent-turn lookahead beats the version without it 57% of the time
+(±2%), with the biggest gains for Purple (62%) and Green (59%). Self-play tuning of the scoring weights
+(25 generations, ~25,000 games) found nothing significantly better than the defaults, so the weights are
+not the bottleneck; longer `tune_ai.py` runs on a many-core machine may still find small gains.
+
+## Tools for longer runs (use every CPU core)
+
+All tools run games in parallel on every core by default (`--jobs N` to limit). Throughput scales close
+to linearly with cores: about 27 lookahead games per second per core.
+
+| Tool | What it does | Typical big-machine run |
+|---|---|---|
+| `run_sim.py --all` | Round robin of every deck in `my_decks/`. | `python run_sim.py --all -n 2000 --csv rr.csv` |
+| `compare_decks.py` | Plays deck versions against the rest of the pool on identical deals and reports each version's win rate with a 95% interval and per-opponent rates. Use it to test card swaps. | `python compare_decks.py green a.txt b.txt --games 1000` |
+| `tune_ai.py` | Tunes the lookahead AI's evaluation weights by self-play (evolution strategy with a confirmation match before any change is accepted). Writes `sim/ai_weights.json`, which the AI loads automatically. Stop any time; `--resume` continues. | `python tune_ai.py --generations 200 --games 400 --confirm 2000` |
+| `compare_ai.py` | Mirror matches of tuned weights vs the defaults on fresh seeds, per deck, with a 95% interval. | `python compare_ai.py --games 2000` |
+
+Notes:
+- After tuning, rerun the round robin: deck win rates depend on how well the AI plays each deck.
+- `tune_checkpoint.json` and `sim/ai_weights.json` are created by the tuner. Delete `sim/ai_weights.json`
+  to go back to the built-in weights.

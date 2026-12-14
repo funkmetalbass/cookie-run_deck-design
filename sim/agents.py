@@ -42,10 +42,14 @@ class HeuristicAgent:
     # ------------------------------------------------------------ helpers
     @staticmethod
     def main_color(p):
-        counts = {}
-        for c in p.hand + p.deck + [s.card for s in p.support]:
-            counts[c.color] = counts.get(c.color, 0) + 1
-        return max(counts, key=counts.get) if counts else None
+        cached = p.memo.get("main_color")
+        if cached is None:
+            counts = {}
+            for c in p.hand + p.deck + [s.card for s in p.support]:
+                counts[c.color] = counts.get(c.color, 0) + 1
+            cached = max(counts, key=counts.get) if counts else None
+            p.memo["main_color"] = cached
+        return cached
 
     def keep_value(self, g, p, card) -> float:
         """How much we want a card in hand (low = fine to put in support or discard)."""
@@ -68,12 +72,11 @@ class HeuristicAgent:
     @staticmethod
     def has_support_engine(g, p) -> bool:
         """True if p runs cards that play Cookies from the support area (cached per player)."""
-        key = ("_support_engine", p.idx)
-        cached = g.flags.get(key)
+        cached = p.memo.get("support_engine")
         if cached is None:
             cards = p.hand + p.deck + p.trash + [s.card for s in p.support] + [c.card for c in p.battle]
             cached = sum(c.id in SUPPORT_ENABLERS for c in cards) >= 3
-            g.flags[key] = cached
+            p.memo["support_engine"] = cached
         return cached
 
     def hold_slot_for_support(self, g, p) -> bool:
@@ -299,40 +302,73 @@ class HeuristicAgent:
 # =============================================================================== lookahead
 WIN = 1000.0
 
+# Evaluation weights. Defaults are the hand-set values; tune_ai.py searches better ones through self-play
+# and writes sim/ai_weights.json, which LookaheadAgent loads automatically when present.
+DEFAULT_WEIGHTS = {
+    "break": 6.0,          # per break-area LV difference (opponent minus mine)
+    "break_over5": 0.8,    # extra per LV above 5 (danger grows toward 10)
+    "break_over7": 1.5,    # extra per LV above 7
+    "ck_level": 1.2,       # per LV of each Cookie in battle
+    "ck_hp": 0.7,          # per remaining HP card
+    "ck_atk": 0.8,         # per point of printed attack damage
+    "empty_board": -4.0,   # no Cookie in battle
+    "support": 0.9,        # per support card up to 7
+    "support_over7": 0.3,  # per support card beyond 7
+    "stash": 1.5,          # per payoff Cookie waiting in support (support-play decks, max 2)
+    "hand": 0.35,          # per card in hand up to 8
+    "hand_cookie": 1.5,    # at least one playable Cookie in hand
+    "no_hand_cookie": -3.0,
+    "threat_in": 4.0,      # break LV the opponent could take from me next turn
+    "threat_out": 0.0,     # break LV I could take from the opponent on my next turn
+    "trash15": 0.0,        # having 15+ cards in trash (purple payoffs)
+}
+WEIGHTS_FILE = __import__("pathlib").Path(__file__).with_name("ai_weights.json")
 
-def evaluate(g, p) -> float:
+
+def load_weights(path=None) -> dict:
+    """Default weights, overridden by sim/ai_weights.json (or `path`) if it exists."""
+    import json
+    w = dict(DEFAULT_WEIGHTS)
+    f = __import__("pathlib").Path(path) if path else WEIGHTS_FILE
+    if f.exists():
+        data = json.loads(f.read_text())
+        w.update({k: float(v) for k, v in data.get("weights", data).items() if k in DEFAULT_WEIGHTS})
+    return w
+
+
+def evaluate(g, p, W=DEFAULT_WEIGHTS) -> float:
     """Static score of a position from p's point of view (higher is better for p)."""
     o = g.opp(p)
 
-    def danger(b):          # break-area LV: each level hurts more as 10 approaches
-        return b + max(0, b - 5) * 0.8 + max(0, b - 7) * 1.5
+    def danger(b):
+        return W["break"] * (b + max(0, b - 5) * W["break_over5"] + max(0, b - 7) * W["break_over7"])
 
     def board(pl):
         v = 0.0
         for ck in pl.battle:
-            v += 1.2 * ck.level + 0.7 * ck.remaining_hp + 0.8 * ck.card.attack_damage
+            v += W["ck_level"] * ck.level + W["ck_hp"] * ck.remaining_hp + W["ck_atk"] * ck.card.attack_damage
         if not pl.battle:
-            v -= 4
+            v += W["empty_board"]
         return v
 
     def resources(pl):
         sup = len(pl.support)
         stash = 0.0
         if HeuristicAgent.has_support_engine(g, pl):
-            stash = 1.5 * min(2, sum(1 for s in pl.support if s.card.is_cookie
-                                     and g.effects(s.card).on_play_from_support))
-        hand_cookies = len(pl.cookies_in_hand())
-        return (stash + 0.9 * min(sup, 7) + 0.3 * max(0, sup - 7)
-                + 0.35 * min(len(pl.hand), 8)
-                + (1.5 if hand_cookies else -3.0))
+            stash = W["stash"] * min(2, sum(1 for s in pl.support if s.card.is_cookie
+                                            and g.effects(s.card).on_play_from_support))
+        has_cookie = bool(pl.cookies_in_hand())
+        return (stash + W["support"] * min(sup, 7) + W["support_over7"] * max(0, sup - 7)
+                + W["hand"] * min(len(pl.hand), 8)
+                + (W["hand_cookie"] if has_cookie else W["no_hand_cookie"])
+                + (W["trash15"] if len(pl.trash) >= 15 else 0.0))
 
-    return (6.0 * (danger(o.break_level) - danger(p.break_level))
-            + board(p) - board(o)
-            + resources(p) - resources(o)
-            - THREAT_WEIGHT * threat(g, o, p))
-
-
-THREAT_WEIGHT = 4.0
+    score = danger(o.break_level) - danger(p.break_level) + board(p) - board(o) + resources(p) - resources(o)
+    if W["threat_in"]:
+        score -= W["threat_in"] * threat(g, o, p)
+    if W["threat_out"]:
+        score += W["threat_out"] * threat(g, p, o)
+    return score
 
 
 def threat(g, att_p, def_p) -> float:
@@ -363,6 +399,15 @@ def threat(g, att_p, def_p) -> float:
     return dealt
 
 
+_weights_cache: dict = {}
+
+
+def _CACHED_WEIGHTS() -> dict:
+    if "w" not in _weights_cache:
+        _weights_cache["w"] = load_weights()
+    return _weights_cache["w"]
+
+
 class LookaheadAgent(HeuristicAgent):
     """Plans one turn ahead.
 
@@ -374,7 +419,11 @@ class LookaheadAgent(HeuristicAgent):
 
     name = "lookahead-v1"
 
-    def __init__(self, samples: int = 2, opponent_turn: bool = False, seed: int = 0):
+    def __init__(self, samples: int = 2, opponent_turn: bool = False, seed: int = 0, weights: dict | None = None,
+                 trap_lookahead: bool = True, reply_lookahead: bool = True):
+        self.weights = weights if weights is not None else _CACHED_WEIGHTS()
+        self.trap_lookahead = trap_lookahead
+        self.reply_lookahead = reply_lookahead
         self.samples = samples
         self.opponent_turn = opponent_turn
         self.rng = random.Random(seed)
@@ -386,7 +435,7 @@ class LookaheadAgent(HeuristicAgent):
         from .engine import GameOver
         total = 0.0
         for _ in range(self.samples):
-            c = g.clone(viewer=p.idx, seed=self.rng.randrange(1 << 30))
+            c = g.clone(viewer=p.idx, rng=self.rng)
             for pl in c.players:
                 pl.agent = self.base
             cp = c.players[p.idx]
@@ -399,7 +448,7 @@ class LookaheadAgent(HeuristicAgent):
                     c.turn += 1
                     c.turn_player = 1 - p.idx
                     c.play_turn()
-                total += evaluate(c, cp)
+                total += evaluate(c, cp, self.weights)
             except GameOver as e:
                 total += 0.0 if e.winner is None else (WIN if e.winner == p.idx else -WIN)
         return total / self.samples
@@ -425,7 +474,58 @@ class LookaheadAgent(HeuristicAgent):
                 best, best_score = a, score
         return best
 
+    def _reply_rollout(self, g, p, apply) -> float:
+        """Score a decision p makes during the opponent's turn: apply(c, cp, ap) performs it on a copy,
+        then the opponent finishes the turn with the base policy and the position is scored for p."""
+        from .engine import GameOver
+        att_owner = g.turn_player
+        total = 0.0
+        for _ in range(self.samples):
+            c = g.clone(viewer=p.idx, rng=self.rng)
+            for pl in c.players:
+                pl.agent = self.base
+            cp, ap = c.players[p.idx], c.players[att_owner]
+            try:
+                apply(c, cp, ap)
+                c.main_phase(ap)
+                c.end_turn(ap)
+                total += evaluate(c, cp, self.weights)
+            except GameOver as e:
+                total += 0.0 if e.winner is None else (WIN if e.winner == p.idx else -WIN)
+        return total / self.samples
+
+    def _trap_step(self, g, p, options, attacker, target):
+        """Try each Trap/reaction/Blocker option, and doing nothing, on copies of the game."""
+        best, best_score = None, None
+        for pick in [None] + list(options):
+            def apply(c, cp, ap, pick=pick):
+                pk = pick if pick is None or pick[0] == "trap" else (pick[0], c.find(pick[1]))
+                c.finish_battle(ap, c.find(attacker), c.find(target), pk)
+                c.process_replacements()
+            score = self._reply_rollout(g, p, apply)
+            if best_score is None or score > best_score + 1e-9:
+                best, best_score = pick, score
+        return best
+
+    def _replacement(self, g, p, options):
+        """On the opponent's turn: which Cookie (if any) to play into a slot freed by a faint."""
+        best, best_score = None, None
+        for card in [None] + list({c.id: c for c in options}.values()):
+            def apply(c, cp, ap, card=card):
+                c.pending_replace[cp.idx] = 0
+                if card is not None and card in cp.hand and len(cp.battle) < 2:
+                    c.play_cookie(cp, card, "hand")
+                c.process_replacements()
+            score = self._reply_rollout(g, p, apply)
+            if best_score is None or score > best_score + 1e-9:
+                best, best_score = card, score
+        return best
+
     def choose(self, g, p, purpose, options, optional, ctx):
+        if purpose == "trap_step" and self.trap_lookahead:
+            return self._trap_step(g, p, options, ctx["attacker"], ctx["target"])
+        if purpose == "replacement" and self.reply_lookahead and g.turn_player != p.idx:
+            return self._replacement(g, p, options)
         if purpose == "support" and g.turn_player == p.idx:
             cands = list({c.id: c for c in options}.values()) + [None]
             best, best_score = None, None

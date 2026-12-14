@@ -101,6 +101,8 @@ class Player:
     extra: list = field(default_factory=list)
     limbo: list = field(default_factory=list)      # cards being viewed/resolved, not yet placed
     name: str = ""
+    random_order: bool = False                     # planning copies: deck order unknown, draw uniformly
+    memo: dict = field(default_factory=dict)       # per-player facts that never change (shared with clones)
 
     @property
     def break_level(self) -> int:
@@ -203,6 +205,10 @@ class Game:
             self.refresh(p)
         if not p.deck:      # Refresh left nothing to draw (trash held only the Cookie sent to break)
             raise GameOver(1 - p.idx, f"P{p.idx} could not Refresh (no cards left to make a deck)")
+        if p.random_order:  # equivalent to shuffling first, at O(1) per draw
+            d = p.deck
+            i = self.rng.randrange(len(d))
+            d[i], d[-1] = d[-1], d[i]
         return p.deck.pop()
 
     def refresh(self, p: Player):
@@ -257,7 +263,24 @@ class Game:
         return chosen
 
     def can_pay(self, p: Player, cost, reductions=()) -> bool:
-        return self.payment_plan(p, cost, reductions) is not None
+        """Same answer as payment_plan(...) is not None, without building the plan."""
+        if not cost:
+            return True
+        need = self._cost_after(tuple(cost), list(reductions)) if reductions else cost
+        avail: dict = {}
+        total = 0
+        for s in p.support:
+            if not s.rested:
+                avail[s.card.color] = avail.get(s.card.color, 0) + 1
+                total += 1
+        if len(need) > total:
+            return False
+        for color in need:
+            if color != "MIX":
+                if avail.get(color, 0) <= 0:
+                    return False
+                avail[color] -= 1
+        return True
 
     def pay(self, p: Player, cost, reductions=()) -> bool:
         plan = self.payment_plan(p, cost, reductions)
@@ -608,6 +631,11 @@ class Game:
             if ck is not target and bl and bl.can(self, o, ck):
                 options.append(("blocker", ck))
         pick = self.choose(o, "trap_step", options, optional=True, attacker=attacker, target=target) if options else None
+        self.finish_battle(p, attacker, target, pick)
+
+    def finish_battle(self, p: Player, attacker: CookieInPlay, target: CookieInPlay, pick):
+        """Rest of 7-1 after the Trap step choice (split out so the AI can try each option on a copy)."""
+        o = self.opp(p)
         if pick and pick[0] == "trap":
             c = pick[1]
             o.hand.remove(c)
@@ -697,13 +725,13 @@ class Game:
         self.check_defeat()
 
     # ---------------------------------------------------------------- cloning (for lookahead AI)
-    def clone(self, viewer: int | None = None, seed: int | None = None) -> "Game":
+    def clone(self, viewer: int | None = None, seed: int | None = None, rng: random.Random | None = None) -> "Game":
         """Copy of the game state for planning. Card objects are shared (immutable); everything that
         changes is copied. With viewer set, hidden information is re-randomised from that player's
         point of view: both decks are shuffled and the opponent's hand is redrawn from their
         hand + deck, so a plan can't rely on cards the player couldn't know."""
         c = Game.__new__(Game)
-        c.reg, c.rng = self.reg, random.Random(seed)
+        c.reg, c.rng = self.reg, (rng if rng is not None else random.Random(seed))
         c.first, c.turn, c.turn_player = self.first, self.turn, self.turn_player
         c.mods = [Mod(m.target_uid, m.kind, m.value, m.until_turn, m.battle_only) for m in self.mods]
         c.flags = dict(self.flags)
@@ -714,7 +742,7 @@ class Game:
         for p in self.players:
             q = Player(p.idx, p.agent, list(p.deck), list(p.hand), list(p.trash), list(p.break_area),
                        [], [SupportCard(s.card, s.rested) for s in p.support], None, list(p.extra),
-                       list(p.limbo), p.name)
+                       list(p.limbo), p.name, False, p.memo)
             for ck in p.battle:
                 q.battle.append(CookieInPlay(ck.card, ck.owner, list(ck.hp), ck.rested, list(ck.equips),
                                              ck.played_turn, ck.played_from, ck.uid, dict(ck.used),
@@ -725,10 +753,13 @@ class Game:
             c.players.append(q)
         if viewer is not None:
             me, opp = c.players[viewer], c.players[1 - viewer]
-            c.rng.shuffle(me.deck)
-            pool = opp.hand + opp.deck
-            c.rng.shuffle(pool)
-            opp.hand, opp.deck = pool[:len(opp.hand)], pool[len(opp.hand):]
+            me.random_order = opp.random_order = True      # unknown deck order: draw uniformly
+            k = len(opp.hand)
+            if k:                                           # redeal the opponent's hidden hand
+                pool = opp.hand + opp.deck
+                idx = set(c.rng.sample(range(len(pool)), k))
+                opp.hand = [x for i, x in enumerate(pool) if i in idx]
+                opp.deck = [x for i, x in enumerate(pool) if i not in idx]
         return c
 
     def find(self, obj):

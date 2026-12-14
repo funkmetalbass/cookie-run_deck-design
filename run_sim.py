@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import collections
 import glob
+import os
 import sys
 import time
 from pathlib import Path
@@ -66,7 +67,7 @@ def _pair_job(args):
     return pa, pb, play_match(pa, pb, n, seed, agent)
 
 
-def round_robin(n, seed, agent, csv_path=None, jobs=2):
+def round_robin(n, seed, agent, csv_path=None, jobs=None):
     """Every pairing of decks in my_decks/ (A vs B, A != B), n games each, first player alternating."""
     paths = sorted(glob.glob(str(REPO / "my_decks" / "*.txt")))
     names = [short(p) for p in paths]
@@ -110,7 +111,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--agent", choices=["lookahead", "heuristic", "random"], default="lookahead",
                     help="AI for both players (default: lookahead)")
-    ap.add_argument("--jobs", type=int, default=2, help="with --all: parallel worker processes")
+    ap.add_argument("--jobs", type=int, default=os.cpu_count(), help="with --all: parallel worker processes")
     ap.add_argument("--log", action="store_true")
     a = ap.parse_args()
     if a.all:
