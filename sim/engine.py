@@ -291,6 +291,8 @@ class Game:
             if eff.on_play and not blocked:
                 self.say(f"effect: on_play {card.name}")
                 eff.on_play(self, p, ck)
+            if from_zone == "support":
+                self.set_turn_flag(p, "played_from_support")
             if from_zone == "support" and eff.on_play_from_support:
                 self.say(f"effect: on_play_from_support {card.name}")
                 eff.on_play_from_support(self, p, ck)

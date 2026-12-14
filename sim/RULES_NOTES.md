@@ -87,3 +87,10 @@ comes up, the official document wins; update the engine and this file together.
     alternative to a Trap (7-1-2 lets the defender do one or the other).
 18. **Pom-pom Dough's lock** ("your opponent cannot activate On Play for LV.2+ Cookies") lasts the
     rest of your turn, so it only affects replacement plays your opponent makes on your turn.
+19. **Pastel Meringue Cookie (BS12-006)** lists "<Set 1 【Arena】 Cookie in your battle area as active.>"
+    as a cost. Read literally: it can only be used when one of your Arena Cookies is rested, and it
+    un-rests that Cookie (so it can attack again). If the real card says "rest", this makes it too strong.
+20. **Bell Pepper Cookie (P-099)** has "Draw up to 1 card" inside its attack text and no FLIP text in
+    the data; treated as a FLIP "draw up to 1", like the other FLIP Cookies.
+21. **Crushed Pepper Cookie (BS7-015)**'s "Then, ... deals 2 damage" hits the attacked Cookie as
+    effect damage (so it counts as Arena effect damage).

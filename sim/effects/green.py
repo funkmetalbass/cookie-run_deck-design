@@ -1,6 +1,6 @@
 """Cards in my_decks/deck_green_blossom.txt."""
-from .base import (VANILLA, Ability, Item, Trap, FLIP_DISCARD_GAIN_HP, FLIP_DRAW_1, discard,
-                   opp_cookies, optional_pay, own_cookies, ping, register, support_cookies,
+from .base import (VANILLA, Ability, Item, Trap, Flip, FLIP_DISCARD_GAIN_HP, FLIP_DRAW_1, discard,
+                   is_arena, opp_cookies, optional_pay, own_cookies, ping, register, support_cookies,
                    support_to_trash)
 
 G = "GREEN"
@@ -161,3 +161,126 @@ def _crystal(g, o, attacker, target):
 
 
 register("ST3-020", trap=Trap(run=_crystal))
+
+
+# ------------------------------------------------------------------ Green Buttercup deck additions
+_arena_cookie = lambda c: is_arena(c)
+
+# FLIP draw 1: Cookiemals, Lilybell (FLIP), Butter Roll, Bell Pepper (see RULES_NOTES 20)
+register("BS1-069", "BS10-056", "BS9-051", "P-099", flip=FLIP_DRAW_1)
+
+
+# Clover Cookie (BS10-058): On Play, cost return 1 support card to hand: put up to 1 GREEN card from
+# hand into support, rested
+def _clover(g, p, ck):
+    if not p.support or not g.confirm(p, "clover_swap"):
+        return
+    s = g.choose(p, "support_to_hand", p.support, optional=False)
+    p.support.remove(s)
+    p.hand.append(s.card)
+    c = g.choose(p, "hand_to_support", [c for c in p.hand if c.color == G])
+    if c is not None:
+        p.hand.remove(c)
+        from ..engine import SupportCard
+        p.support.append(SupportCard(c, rested=True))
+
+
+register("BS10-058", on_play=_clover)
+
+# E-Z Camera (BS12-046), G: if a Cookie was played from your support area this turn, draw 2
+register("BS12-046", item=Item(tag="draw", can=lambda g, p: bool(g.turn_flag(p, "played_from_support")),
+                               run=lambda g, p: g.draw(p, 2)))
+
+
+# Orchestra Hall (BS12-048) stage: Activate, rest: play an Arena Cookie from support; if you did,
+# optional G: rest 1 opp support card
+def _orchestra(g, p, src):
+    if _play_from_support(g, p, _arena_cookie) is not None:
+        opts = g.opp(p).active_support()
+        if opts and optional_pay(g, p, (G,), why="disrupt"):
+            g.choose(p, "rest_opp_support", opts, optional=False).rested = True
+
+
+register("BS12-048", activates=[Ability(
+    "Orchestra Hall", rest_self=True, tag="develop",
+    can=lambda g, p, src: len(p.battle) < 2 and bool(support_cookies(p, _arena_cookie)), run=_orchestra)])
+
+
+# Cookie Games Stadium (BS7-065) stage: Activate, rest: play an Arena Cookie from support; if you did, draw 1
+def _stadium(g, p, src):
+    if _play_from_support(g, p, _arena_cookie) is not None:
+        g.draw(p, 1)
+
+
+register("BS7-065", activates=[Ability(
+    "Cookie Games Stadium", rest_self=True, tag="develop",
+    can=lambda g, p, src: len(p.battle) < 2 and bool(support_cookies(p, _arena_cookie)), run=_stadium)])
+
+
+# Mint Choco Cookie (BS7-051): Activate once/turn, cost Arena support card -> trash: view 3, put up to
+# 1 into support rested, rest to trash
+def _mint_green(g, p, src):
+    s = g.choose(p, "support_to_trash", [x for x in p.support if is_arena(x.card)], optional=False)
+    p.support.remove(s)
+    p.trash.append(s.card)
+    seen = g.view_top(p, 3)
+    pick = g.choose(p, "view_pick", seen)
+    rest = list(seen)
+    if pick is not None:
+        rest.remove(pick)
+        from ..engine import SupportCard
+        p.support.append(SupportCard(pick, rested=True))
+    p.trash.extend(rest)
+    g.end_view(p)
+
+
+register("BS7-051", activates=[Ability(
+    "A light piece", once_per_turn=True, tag="ramp",
+    can=lambda g, p, src: any(is_arena(x.card) for x in p.support), run=_mint_green)])
+
+
+# Choco Drizzle Cookie (BS7-059): played from support -> ping 2. Attack Then, cost support -> trash:
+# your GREEN LV.2- Cookie -> support, active
+def _drizzle_then(g, p, attacker, target):
+    opts = own_cookies(g, p, lambda c: c.card.color == G and c.level <= 2)
+    if opts and p.support and g.confirm(p, "pay_optional", why="recycle", cost="support card to trash"):
+        t = g.choose(p, "own_to_support", opts)
+        if t is not None:
+            support_to_trash(g, p)
+            if t in p.battle:
+                g.leave_battle(t, "support", rested=False)
+
+
+register("BS7-059", on_play_from_support=lambda g, p, ck: opp_cookies(g, p) and ping(g, p, ck, 2),
+         attack_then=_drizzle_then)
+
+# Custard Cookie III (BS7-060): played from support -> draw 1
+register("BS7-060", on_play_from_support=lambda g, p, ck: g.draw(p, 1))
+
+# Plantain Cookie (BS7-062) FLIP: if hand 5- and a GREEN Arena Cookie in battle, draw 2
+register("BS7-062", flip=Flip(
+    can=lambda g, p, host: len(p.hand) <= 5 and any(c.card.color == G and is_arena(c.card) for c in p.battle),
+    run=lambda g, p, host: g.draw(p, 2)))
+
+
+# Cookie Windmill (BS7-064) trap, G: opp Cookie -1 attack; Then, cost support -> trash: Cookie from trash
+# -> support, rested
+def _windmill(g, o, a, t):
+    c = g.choose(o, "debuff_attack", opp_cookies(g, o), attacker=a)
+    if c is not None:
+        g.add_mod(c, "atk_out", -1)
+    cookies = [x for x in o.trash if x.is_cookie]
+    if o.support and cookies and g.confirm(o, "pay_optional", why="ramp", cost="support card to trash"):
+        support_to_trash(g, o)
+        cookies = [x for x in o.trash if x.is_cookie]
+        pick = g.choose(o, "trash_to_support", cookies, optional=False)
+        o.trash.remove(pick)
+        from ..engine import SupportCard
+        o.support.append(SupportCard(pick, rested=True))
+
+
+register("BS7-064", trap=Trap(run=_windmill))
+
+# Rosemary Cookie (P-072): On Play, GG: top of deck -> support, active
+register("P-072", on_play=lambda g, p, ck: optional_pay(g, p, (G, G), why="ramp")
+         and g.top_to_support(p, rested=False))

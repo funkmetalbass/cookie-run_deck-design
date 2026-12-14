@@ -139,3 +139,38 @@ register("BS4-013", attack_then=_crushed_then, activates=[Ability(
     "Burning Passion", cost=(R,), once_per_turn=True, tag="damage",
     can=lambda g, p, src: bool(opp_cookies(g, p)),
     run=lambda g, p, src: ping(g, p, src, 1))])
+
+
+# ------------------------------------------------------------------ added with the 4x Blossom update
+# Pastel Meringue Cookie (BS12-006, Arena): Activate once/turn, R + "set 1 Arena Cookie in your battle
+# area as active" (cost, read literally: needs a rested Arena Cookie): ping 1. See RULES_NOTES 19.
+def _rested_arena(g, p):
+    return [c for c in p.battle if c.rested and c.card.has_kw("arena")]
+
+
+def _pastel(g, p, src):
+    t = g.choose(p, "set_active", _rested_arena(g, p), optional=False)
+    t.rested = False
+    ping(g, p, src, 1)
+
+
+register("BS12-006", activates=[Ability(
+    "Quality Stitching", cost=(R,), once_per_turn=True, tag="damage",
+    can=lambda g, p, src: bool(_rested_arena(g, p)) and bool(opp_cookies(g, p)), run=_pastel)])
+
+
+def _other_arena(g, p, attacker):
+    return bool(own_cookies(g, p, lambda c: c.card.has_kw("arena"), exclude=attacker))
+
+
+# Crushed Pepper Cookie (BS7-015, Arena): attack 1; Then, if another Arena Cookie, deals 2 damage
+# (to the attacked Cookie, as effect damage from this Cookie)
+def _crushed7_then(g, p, attacker, target):
+    if _other_arena(g, p, attacker) and target in g.opp(p).battle:
+        g.deal_damage(target, 2, source=attacker, kind="effect", source_player=p)
+
+
+register("BS7-015", attack_then=_crushed7_then)
+
+# Jalapeño Cookie (BS7-018, Arena): attack 4; Then, if another Arena Cookie, ping 1
+register("BS7-018", attack_then=lambda g, p, a, t: _other_arena(g, p, a) and ping(g, p, a, 1))

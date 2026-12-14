@@ -124,6 +124,11 @@ class HeuristicAgent:
             return max(options, key=lambda c: c.level)
         if purpose in ("trash_to_hand", "view_pick"):
             return max(options, key=lambda c: (c.level if c.is_cookie else 0, self.keep_value(g, p, c)))
+        if purpose == "hand_to_support":
+            cookies = [c for c in options if c.is_cookie]
+            return max(cookies, key=lambda c: c.level) if cookies else None
+        if purpose == "trash_to_support":
+            return max(options, key=lambda c: c.level)
         if purpose == "hand_to_deck":
             return min(options, key=lambda c: self.keep_value(g, p, c))
         if purpose == "set_active":
@@ -147,6 +152,8 @@ class HeuristicAgent:
             return len(p.deck) > 15
         if purpose in ("put_on_top", "angel_self_trash"):
             return False
+        if purpose == "clover_swap":
+            return any(c.is_cookie and c.color == "GREEN" and c.level >= 2 for c in p.hand)
         if purpose == "pompom_lock":
             return len(p.hand) >= 3
         return True

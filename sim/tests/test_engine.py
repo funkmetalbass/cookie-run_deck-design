@@ -6,7 +6,7 @@ from sim.cards import REPO, get_card, load_deck, validate_deck
 from sim.engine import CookieInPlay, Game, GameOver, SupportCard, UnimplementedCard
 
 RED_DECK = REPO / "my_decks/deck_red_blossom.txt"
-GREEN_DECK = REPO / "my_decks/deck_green_blossom.txt"
+GREEN_DECK = REPO / "my_decks/deck_green_buttercup.txt"
 BLUE_DECK = REPO / "my_decks/deck_blue_bubbles.txt"
 C = get_card
 FILLER = C("ST1-014")      # Peperoncino, vanilla LV.3 RED
@@ -213,10 +213,10 @@ def test_play_never_crashes_and_conserves_cards(pair, agent):
         mk = (lambda s: RandomAgent(s)) if agent == "random" else (lambda s: HeuristicAgent())
         g = Game(da, db, mk(seed), mk(seed + 1), seed=seed)
         assert isinstance(g.run(), GameOver)
-        for p in g.players:          # card conservation: 60 cards somewhere
+        for p, d in zip(g.players, (da, db)):          # card conservation: every card somewhere
             n = len(p.deck) + len(p.hand) + len(p.trash) + len(p.break_area) + len(p.support) + len(p.extra) \
                 + len(p.limbo) + sum(1 + len(c.hp) + len(c.equips) for c in p.battle) + (1 if p.stage else 0)
-            assert n == 60, (a.name, b.name, seed, g.result.reason)
+            assert n == len(d), (a.name, b.name, seed, g.result.reason)
 
 
 # --------------------------------------------------------------- battle and cards
