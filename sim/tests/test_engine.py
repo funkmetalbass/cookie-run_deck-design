@@ -551,3 +551,47 @@ def test_planning_copy_draws_are_uniform_and_conserve_cards():
         assert len(c.players[0].deck) == n - 1
     assert len(firsts) > 5                      # not always the real top card
     assert len(g.players[0].deck) == n          # the original game is untouched
+
+
+# --------------------------------------------------------------- Buttercup play pattern
+GREEN_LIST = REPO / "my_decks/deck_green_buttercup.txt"
+
+
+def _buttercup_position(agent):
+    from sim.engine import SupportCard
+    g = Game(load_deck(GREEN_LIST), load_deck(RED_DECK), agent, HeuristicAgent(), seed=4, first=0)
+    g.setup()
+    g.in_setup, g.turn, g.turn_player = False, 5, 0
+    for pl in g.players:
+        pl.deck = pl.deck + pl.hand + [c.card for c in pl.battle]
+        pl.hand, pl.battle = [], []
+    p = g.players[0]
+    put(g, 0, "BS7-055", 4)                       # Shining Glitter
+    put(g, 0, "BS7-044", 1)                       # Licorice, 1 HP left
+    put(g, 1, "BS7-018", 4)
+    put(g, 1, "ST1-014", 5)
+    p.support = [SupportCard(C("P-104"))] + [SupportCard(C("BS6-049")) for _ in range(4)]
+    p.hand = [C("ST3-016"), C("BS6-053")]          # Healer's Gaze, Cherry Ball
+    return g, p
+
+
+@pytest.mark.parametrize("make", ["heuristic", "lookahead"])
+def test_ai_finds_the_buttercup_line(make):
+    """Full board, Buttercup waiting in support, Healer's Gaze in hand: Gaze the damaged Licorice
+    (saving its break levels and opening the slot), then Shining Glitter plays Buttercup from support."""
+    from sim.agents import LookaheadAgent
+    agent = HeuristicAgent() if make == "heuristic" else LookaheadAgent(seed=1)
+    g, p = _buttercup_position(agent)
+    g.verbose = True
+    g.main_phase(p)
+    acts = [l.split("action: ")[1] for l in g.log if "action: " in l]
+    assert acts[0].startswith("item Ancient Healer's Gaze")
+    assert any(a.startswith("activate Shining Glitter") for a in acts)
+    assert "Buttercup Cookie" in [c.card.name for c in p.battle]
+    assert "Licorice Cookie" in [s.card.name for s in p.support] and p.break_level == 0
+
+
+def test_own_turn_replacement_is_declined():
+    from sim.agents import LookaheadAgent
+    g, p = _buttercup_position(LookaheadAgent(seed=1))
+    assert g.players[0].agent.choose(g, p, "replacement", [C("BS6-053")], True, {}) is None

@@ -112,6 +112,8 @@ class HeuristicAgent:
 
     def choose(self, g, p, purpose, options, optional, ctx):
         o = g.opp(p)
+        if purpose == "replacement" and g.turn_player == p.idx:
+            return None      # own turn: playing from hand in the main phase is the same, so keep options open
         if purpose == "replacement" and self.hold_slot_for_support(g, p):
             return None
         if purpose == "play_from_support" and self.has_support_engine(g, p):
@@ -409,18 +411,30 @@ def _CACHED_WEIGHTS() -> dict:
 
 
 class LookaheadAgent(HeuristicAgent):
-    """Plans one turn ahead.
+    """Search-based player.
 
-    For each main-phase action (and each support-phase card), it copies the game, re-shuffles the
-    hidden cards it can't know, applies the option, finishes its own turn with the rule-of-thumb
-    policy, plays the opponent's whole next turn with the same policy, and scores the result with
-    `evaluate`. It picks the option with the best average over `samples` shuffles. Other small
-    decisions (targets, traps) still use the HeuristicAgent rules."""
+    For each decision it copies the game, re-deals the hidden cards it can't know, applies the option,
+    plays on with the rule-of-thumb policy and scores the result with `evaluate`, averaging over
+    `samples` copies.
 
-    name = "lookahead-v1"
+    horizon=1: own-turn options are scored at the end of the current turn; opponent-turn options
+               (Trap step, replacement) at the end of the opponent's turn.
+    horizon=2: play continues one full turn further (own turn -> opponent's turn -> own next turn, or
+               opponent's turn -> own next turn) so plans that pay off a turn later, like stashing a
+               Cookie in support for a support play, are visible.
+    crn=True:  common random numbers. Every option at a decision is scored on the same sampled
+               deals, so the comparison between options isn't swamped by luck.
+    Target choices inside effects still use the HeuristicAgent rules."""
+
+    name = "lookahead-v2"
 
     def __init__(self, samples: int = 2, opponent_turn: bool = False, seed: int = 0, weights: dict | None = None,
-                 trap_lookahead: bool = True, reply_lookahead: bool = True):
+                 trap_lookahead: bool = True, reply_lookahead: bool = True, horizon=1, crn: bool = True,
+                 blend: float = 0.0):
+        self.horizon_setting = horizon          # 1, 2, or "engine" (2 only for support-play decks)
+        self.horizon = 1 if horizon == "engine" else horizon
+        self.blend = blend                      # >0: score = (1-blend)*horizon-1 + blend*horizon-2
+        self.crn = crn
         self.weights = weights if weights is not None else _CACHED_WEIGHTS()
         self.trap_lookahead = trap_lookahead
         self.reply_lookahead = reply_lookahead
@@ -430,24 +444,55 @@ class LookaheadAgent(HeuristicAgent):
         self.base = HeuristicAgent()
 
     # ---------------------------------------------------------- rollouts
-    def _rollout(self, g, p, apply) -> float:
+    def _seeds(self) -> list:
+        """One seed per sample, shared by every option of the current decision when crn is on."""
+        return [self.rng.randrange(1 << 31) for _ in range(self.samples)]
+
+    def _copy(self, g, p, seed):
+        c = g.clone(viewer=p.idx, seed=seed) if seed is not None else g.clone(viewer=p.idx, rng=self.rng)
+        for pl in c.players:
+            pl.agent = self.base
+        return c
+
+    def _horizon(self, g, p) -> int:
+        if self.horizon_setting == "engine":
+            return 2 if self.has_support_engine(g, p) else 1
+        return self.horizon
+
+    @staticmethod
+    def _next_turn(c, who):
+        c.turn += 1
+        c.turn_player = who
+        c.play_turn()
+
+    def _rollout(self, g, p, apply, seeds=None) -> float:
         """apply(c, cp) performs the option in clone c; returns True if the turn should end now."""
         from .engine import GameOver
         total = 0.0
-        for _ in range(self.samples):
-            c = g.clone(viewer=p.idx, rng=self.rng)
-            for pl in c.players:
-                pl.agent = self.base
+        for s in (seeds if seeds is not None else [None] * self.samples):
+            c = self._copy(g, p, s)
             cp = c.players[p.idx]
             try:
                 end_now = apply(c, cp)
                 if not end_now:
                     c.main_phase(cp)
                 c.end_turn(cp)
-                if self.opponent_turn:
-                    c.turn += 1
-                    c.turn_player = 1 - p.idx
-                    c.play_turn()
+                h = self._horizon(g, p)
+                if self.blend > 0:
+                    v1 = evaluate(c, cp, self.weights)
+                    try:
+                        self._next_turn(c, 1 - p.idx)
+                        self._next_turn(c, p.idx)
+                        v2 = evaluate(c, cp, self.weights)
+                    except GameOver as e:
+                        v2 = 0.0 if e.winner is None else (WIN if e.winner == p.idx else -WIN)
+                    total += (1 - self.blend) * v1 + self.blend * v2
+                    continue
+                if h >= 2:
+                    self._next_turn(c, 1 - p.idx)
+                    self._next_turn(c, p.idx)
+                elif self.opponent_turn:
+                    self._next_turn(c, 1 - p.idx)
                 total += evaluate(c, cp, self.weights)
             except GameOver as e:
                 total += 0.0 if e.winner is None else (WIN if e.winner == p.idx else -WIN)
@@ -462,47 +507,59 @@ class LookaheadAgent(HeuristicAgent):
         if len(actions) == 1:
             return actions[0]
         best, best_score = None, None
+        seeds = self._seeds() if self.crn else None
         for a in actions:
             if a.kind == "end":
-                score = self._rollout(g, p, lambda c, cp: True)
+                score = self._rollout(g, p, lambda c, cp: True, seeds)
             else:
                 def apply(c, cp, a=a):
                     c.do_action(cp, self._translate(c, a))
                     return False
-                score = self._rollout(g, p, apply)
+                score = self._rollout(g, p, apply, seeds)
             if best_score is None or score > best_score:
                 best, best_score = a, score
         return best
 
-    def _reply_rollout(self, g, p, apply) -> float:
+    def _reply_rollout(self, g, p, apply, seeds=None) -> float:
         """Score a decision p makes during the opponent's turn: apply(c, cp, ap) performs it on a copy,
-        then the opponent finishes the turn with the base policy and the position is scored for p."""
+        then the opponent finishes the turn with the base policy (and with horizon 2, p plays its next
+        turn too) and the position is scored for p."""
         from .engine import GameOver
         att_owner = g.turn_player
         total = 0.0
-        for _ in range(self.samples):
-            c = g.clone(viewer=p.idx, rng=self.rng)
-            for pl in c.players:
-                pl.agent = self.base
+        for s in (seeds if seeds is not None else [None] * self.samples):
+            c = self._copy(g, p, s)
             cp, ap = c.players[p.idx], c.players[att_owner]
             try:
                 apply(c, cp, ap)
                 c.main_phase(ap)
                 c.end_turn(ap)
+                if self.blend > 0:
+                    v1 = evaluate(c, cp, self.weights)
+                    try:
+                        self._next_turn(c, p.idx)
+                        v2 = evaluate(c, cp, self.weights)
+                    except GameOver as e:
+                        v2 = 0.0 if e.winner is None else (WIN if e.winner == p.idx else -WIN)
+                    total += (1 - self.blend) * v1 + self.blend * v2
+                    continue
+                if self._horizon(g, p) >= 2:
+                    self._next_turn(c, p.idx)
                 total += evaluate(c, cp, self.weights)
             except GameOver as e:
                 total += 0.0 if e.winner is None else (WIN if e.winner == p.idx else -WIN)
-        return total / self.samples
+        return total / max(1, len(seeds) if seeds is not None else self.samples)
 
     def _trap_step(self, g, p, options, attacker, target):
         """Try each Trap/reaction/Blocker option, and doing nothing, on copies of the game."""
         best, best_score = None, None
+        seeds = self._seeds() if self.crn else None
         for pick in [None] + list(options):
             def apply(c, cp, ap, pick=pick):
                 pk = pick if pick is None or pick[0] == "trap" else (pick[0], c.find(pick[1]))
                 c.finish_battle(ap, c.find(attacker), c.find(target), pk)
                 c.process_replacements()
-            score = self._reply_rollout(g, p, apply)
+            score = self._reply_rollout(g, p, apply, seeds)
             if best_score is None or score > best_score + 1e-9:
                 best, best_score = pick, score
         return best
@@ -510,13 +567,14 @@ class LookaheadAgent(HeuristicAgent):
     def _replacement(self, g, p, options):
         """On the opponent's turn: which Cookie (if any) to play into a slot freed by a faint."""
         best, best_score = None, None
+        seeds = self._seeds() if self.crn else None
         for card in [None] + list({c.id: c for c in options}.values()):
             def apply(c, cp, ap, card=card):
                 c.pending_replace[cp.idx] = 0
                 if card is not None and card in cp.hand and len(cp.battle) < 2:
                     c.play_cookie(cp, card, "hand")
                 c.process_replacements()
-            score = self._reply_rollout(g, p, apply)
+            score = self._reply_rollout(g, p, apply, seeds)
             if best_score is None or score > best_score + 1e-9:
                 best, best_score = card, score
         return best
@@ -529,11 +587,12 @@ class LookaheadAgent(HeuristicAgent):
         if purpose == "support" and g.turn_player == p.idx:
             cands = list({c.id: c for c in options}.values()) + [None]
             best, best_score = None, None
+            seeds = self._seeds() if self.crn else None
             for card in cands:
                 def apply(c, cp, card=card):
                     c.place_support(cp, card if card is None or card in cp.hand else None)
                     return False
-                score = self._rollout(g, p, apply)
+                score = self._rollout(g, p, apply, seeds)
                 if best_score is None or score > best_score:
                     best, best_score = card, score
             return best

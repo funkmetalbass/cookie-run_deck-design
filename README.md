@@ -42,28 +42,46 @@ with a condition or an unusual cost.
 
 ## The AI
 
-`LookaheadAgent` (the default) plans one turn ahead:
-- **Own turn:** at every main-phase choice, and when picking a support card, it tries each legal option on
-  a copy of the game, finishes the turn with the rule-of-thumb policy, and scores the position.
-- **Opponent's turn:** in the Trap step (Trap, reaction, Blocker, or nothing) and when choosing a
-  replacement Cookie after a faint (or leaving the slot empty), it tries each option on a copy, lets the
-  opponent finish their turn, and scores the result from its own side.
-- **Scoring** counts break-area LV (heavier near 10), board strength, support and hand, Cookies waiting in
-  support for support-play decks, and what the opponent could knock out next turn. Weights live in
-  `sim/agents.py` (`DEFAULT_WEIGHTS`) and can be tuned with `tune_ai.py`.
-- **Hidden information:** each copy reshuffles what the player can't see (both decks, the opponent's hand),
-  and every option is averaged over 2 copies.
+Two search settings of `LookaheadAgent`, chosen with `--agent`:
+
+| Agent | Looks ahead | Speed (games/s per core) | Use |
+|---|---|---|---|
+| `deep` (default) | to the end of the current turn **and** through the opponent's turn and its own next turn; the two scores are averaged | ~5 | accurate deck evaluation |
+| `lookahead` | to the end of the current turn (opponent's turn for Trap/replacement choices) | ~25 | quick checks, tuning |
+
+How it decides:
+- **Own turn:** every main-phase action and support-card choice is tried on a copy of the game, played on with
+  the rule-of-thumb policy, and scored.
+- **Opponent's turn:** Trap step choices (Trap, reaction, Blocker, nothing) and replacement choices after a
+  faint (including leaving the slot empty) are tried the same way.
+- **Common random numbers:** every option at a decision is scored on the same sampled deals, so luck
+  cancels out of the comparison (worth +4% on its own).
+- **Hidden information:** copies redeal what the player can't see (deck order, the opponent's hand).
+- **Scoring:** break-area LV (heavier near 10), board, support, hand, payoff Cookies waiting in support for
+  support-play decks, and what the opponent could knock out next turn. Weights: `DEFAULT_WEIGHTS` in
+  `sim/agents.py`, tunable with `tune_ai.py`.
 - Target choices inside effects still use the rule-of-thumb rules.
 
-Measured in mirror matches: the opponent-turn lookahead beats the version without it 57% of the time
-(±2%), with the biggest gains for Purple (62%) and Green (59%). Self-play tuning of the scoring weights
-(25 generations, ~25,000 games) found nothing significantly better than the defaults, so the weights are
-not the bottleneck; longer `tune_ai.py` runs on a many-core machine may still find small gains.
+Measured in mirror matches (same deck both sides):
+- Opponent-turn lookahead: 57% vs without. Common random numbers: 54% vs without.
+- `deep` vs `lookahead`: 54% overall (Purple 69%, Green 53%). Looking two turns ahead *without* averaging
+  in the one-turn score played worse (45%): the simple policy that plays out the extra turns adds too
+  much noise on its own.
+- For Green Buttercup specifically, `deep` lifts its win rate against the other decks from 30% to 41%.
+
+### Buttercup play pattern
+`sim/tests/test_engine.py::test_ai_finds_the_buttercup_line` checks the core Buttercup line: with the battle
+area full, Buttercup waiting in support and Ancient Healer's Gaze in hand, the AI uses Gaze on the damaged
+Cookie (saving its break levels and opening the slot), then Shining Glitter plays Buttercup from support.
+The AI does not force the loop: playing a Cookie out of support costs one energy, so it takes the loop when
+that beats a second attack or a sturdier board. In games, all the loop's pieces (enabler in play, payoff in
+support, free slot) line up on only a few percent of turns with the current list, so support plays are rare;
+that is a deck-construction question.
 
 ## Tools for longer runs (use every CPU core)
 
 All tools run games in parallel on every core by default (`--jobs N` to limit). Throughput scales close
-to linearly with cores: about 27 lookahead games per second per core.
+to linearly with cores: about 5 `deep` or 25 `lookahead` games per second per core.
 
 | Tool | What it does | Typical big-machine run |
 |---|---|---|

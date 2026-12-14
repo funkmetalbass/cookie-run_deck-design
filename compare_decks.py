@@ -29,7 +29,8 @@ from sim.agents import HeuristicAgent, LookaheadAgent  # noqa: E402
 from sim.cards import load_deck, validate_deck  # noqa: E402
 from sim.engine import Game  # noqa: E402
 
-AGENTS = {"lookahead": lambda s: LookaheadAgent(seed=s), "heuristic": lambda s: HeuristicAgent()}
+AGENTS = {"deep": lambda s: LookaheadAgent(seed=s, blend=0.5),
+          "lookahead": lambda s: LookaheadAgent(seed=s), "heuristic": lambda s: HeuristicAgent()}
 
 
 def _game(args):
@@ -47,7 +48,7 @@ def main():
     ap.add_argument("deck", help="which deck in my_decks/ these are versions of (substring of the file name)")
     ap.add_argument("versions", nargs="*", help="deck list files to compare with the current list")
     ap.add_argument("--games", type=int, default=400, help="games per version per opponent")
-    ap.add_argument("--agent", choices=list(AGENTS), default="lookahead")
+    ap.add_argument("--agent", choices=list(AGENTS), default="deep")
     ap.add_argument("--jobs", type=int, default=os.cpu_count())
     ap.add_argument("--seed", type=int, default=5_000_000)
     a = ap.parse_args()
