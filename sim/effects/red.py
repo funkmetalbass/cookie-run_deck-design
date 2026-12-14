@@ -22,7 +22,7 @@ def _blossom_then(g, p, attacker, target):
 
 
 register("P-103", on_play=_blossom_play, attack_then=_blossom_then,
-         notes="Not Arena itself per card data; its Then only helps other Arena Cookies.")
+         notes="Arena keyword added via card_corrections.json (confirmed on the physical card).")
 
 # Espresso Cookie (ST1-009): +1 attack damage while your break area is LV.6+
 register("ST1-009", atk_bonus=lambda g, p, ck: 1 if p.break_level >= 6 else 0)

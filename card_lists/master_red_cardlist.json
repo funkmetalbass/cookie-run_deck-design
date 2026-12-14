@@ -10420,7 +10420,7 @@
     "attackText": "<{R}{R}{N}> The Perfect Plan {da} 3\r\nThen, select up to 1 of your other 【Arena】 Cookies. During this turn, the attack cost of that Cookie is reduced by 1 {R}.",
     "flipText": null,
     "color": "RED",
-    "keyword": null,
+    "keyword": "Arena",
     "isBan": "0",
     "isExtra": "0",
     "isLimit": "0"

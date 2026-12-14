@@ -457,5 +457,9 @@
     "_note": "Tiger Lily Cookie: PURPLE card; upstream color empty. Source: starter deck.",
     "color": "PURPLE",
     "energyType": "PURPLE MIX"
+  },
+  "P-103": {
+    "_note": "Blossom Cookie: has the Arena keyword (confirmed on physical card); upstream keyword empty.",
+    "keyword": "Arena"
   }
 }
