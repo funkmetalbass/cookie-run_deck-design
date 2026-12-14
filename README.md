@@ -47,6 +47,7 @@ Two search settings of `LookaheadAgent`, chosen with `--agent`:
 | Agent | Looks ahead | Speed (games/s per core) | Use |
 |---|---|---|---|
 | `deep` (default) | to the end of the current turn **and** through the opponent's turn and its own next turn; the two scores are averaged | ~5 | accurate deck evaluation |
+| `deep3` | like `deep`, but averages scores over three of its own turns | ~2.5 | experiments; helps slow decks, hurts fast ones |
 | `lookahead` | to the end of the current turn (opponent's turn for Trap/replacement choices) | ~25 | quick checks, tuning |
 
 How it decides:
@@ -68,6 +69,9 @@ Measured in mirror matches (same deck both sides):
   in the one-turn score played worse (45%): the simple policy that plays out the extra turns adds too
   much noise on its own.
 - For Green Buttercup specifically, `deep` lifts its win rate against the other decks from 30% to 41%.
+- `deep3` vs `deep`: 50% overall in mirrors (Purple 64%, Green 55%, but Black 43%, Blue 37%). With only
+  Green using it, Green beat the other decks 43% vs 36%, mostly through more patient play against slow
+  decks, not more Buttercup loops. It is not the default.
 
 ### Buttercup play pattern
 `sim/tests/test_engine.py::test_ai_finds_the_buttercup_line` checks the core Buttercup line: with the battle

@@ -430,10 +430,13 @@ class LookaheadAgent(HeuristicAgent):
 
     def __init__(self, samples: int = 2, opponent_turn: bool = False, seed: int = 0, weights: dict | None = None,
                  trap_lookahead: bool = True, reply_lookahead: bool = True, horizon=1, crn: bool = True,
-                 blend: float = 0.0):
+                 blend: float = 0.0, turn_weights=None):
         self.horizon_setting = horizon          # 1, 2, or "engine" (2 only for support-play decks)
         self.horizon = 1 if horizon == "engine" else horizon
         self.blend = blend                      # >0: score = (1-blend)*horizon-1 + blend*horizon-2
+        # general form: weights for the score at the end of my current turn, my next turn, the one after...
+        self.turn_weights = tuple(turn_weights) if turn_weights else (
+            (1 - blend, blend) if blend > 0 else None)
         self.crn = crn
         self.weights = weights if weights is not None else _CACHED_WEIGHTS()
         self.trap_lookahead = trap_lookahead
@@ -453,6 +456,23 @@ class LookaheadAgent(HeuristicAgent):
         for pl in c.players:
             pl.agent = self.base
         return c
+
+    def _multi_turn(self, c, cp, p, first_value, skip_opp) -> float:
+        """Weighted average of scores at the end of each of p's turns. first_value is the score now.
+        skip_opp: the opponent's turn has just ended, so the next turn to play is p's own."""
+        from .engine import GameOver
+        vals = [first_value]
+        for k in range(1, len(self.turn_weights)):
+            try:
+                if not (skip_opp and k == 1):
+                    self._next_turn(c, 1 - p.idx)
+                self._next_turn(c, p.idx)
+                vals.append(evaluate(c, cp, self.weights))
+            except GameOver as e:
+                end = 0.0 if e.winner is None else (WIN if e.winner == p.idx else -WIN)
+                vals += [end] * (len(self.turn_weights) - len(vals))
+                break
+        return sum(w * v for w, v in zip(self.turn_weights, vals))
 
     def _horizon(self, g, p) -> int:
         if self.horizon_setting == "engine":
@@ -478,15 +498,8 @@ class LookaheadAgent(HeuristicAgent):
                     c.main_phase(cp)
                 c.end_turn(cp)
                 h = self._horizon(g, p)
-                if self.blend > 0:
-                    v1 = evaluate(c, cp, self.weights)
-                    try:
-                        self._next_turn(c, 1 - p.idx)
-                        self._next_turn(c, p.idx)
-                        v2 = evaluate(c, cp, self.weights)
-                    except GameOver as e:
-                        v2 = 0.0 if e.winner is None else (WIN if e.winner == p.idx else -WIN)
-                    total += (1 - self.blend) * v1 + self.blend * v2
+                if self.turn_weights:
+                    total += self._multi_turn(c, cp, p, first_value=evaluate(c, cp, self.weights), skip_opp=False)
                     continue
                 if h >= 2:
                     self._next_turn(c, 1 - p.idx)
@@ -534,14 +547,8 @@ class LookaheadAgent(HeuristicAgent):
                 apply(c, cp, ap)
                 c.main_phase(ap)
                 c.end_turn(ap)
-                if self.blend > 0:
-                    v1 = evaluate(c, cp, self.weights)
-                    try:
-                        self._next_turn(c, p.idx)
-                        v2 = evaluate(c, cp, self.weights)
-                    except GameOver as e:
-                        v2 = 0.0 if e.winner is None else (WIN if e.winner == p.idx else -WIN)
-                    total += (1 - self.blend) * v1 + self.blend * v2
+                if self.turn_weights:
+                    total += self._multi_turn(c, cp, p, first_value=evaluate(c, cp, self.weights), skip_opp=True)
                     continue
                 if self._horizon(g, p) >= 2:
                     self._next_turn(c, p.idx)

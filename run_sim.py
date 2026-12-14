@@ -43,6 +43,7 @@ def play_match(path_a, path_b, n=100, seed=0, agent="heuristic", verbose=False):
     make = {"heuristic": lambda s: HeuristicAgent(),
             "lookahead": lambda s: LookaheadAgent(seed=s),
             "deep": lambda s: LookaheadAgent(seed=s, blend=0.5),
+            "deep3": lambda s: LookaheadAgent(seed=s, turn_weights=(1 / 3, 1 / 3, 1 / 3)),
             "random": lambda s: RandomAgent(s)}[agent]
     wins = collections.Counter()
     reasons = collections.Counter()
@@ -110,9 +111,9 @@ def main():
     ap.add_argument("--csv", help="with --all: write per-pairing results to this CSV file")
     ap.add_argument("-n", type=int, default=100)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--agent", choices=["deep", "lookahead", "heuristic", "random"], default="deep",
+    ap.add_argument("--agent", choices=["deep", "deep3", "lookahead", "heuristic", "random"], default="deep",
                     help="AI for both players. deep (default): looks into the next turn, strongest, ~5x slower; "
-                         "lookahead: current turn only, fast")
+                         "deep3: three of its own turns ahead, ~2x slower than deep; lookahead: current turn only, fast")
     ap.add_argument("--jobs", type=int, default=os.cpu_count(), help="with --all: parallel worker processes")
     ap.add_argument("--log", action="store_true")
     a = ap.parse_args()

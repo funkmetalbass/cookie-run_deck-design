@@ -30,6 +30,7 @@ from sim.cards import load_deck, validate_deck  # noqa: E402
 from sim.engine import Game  # noqa: E402
 
 AGENTS = {"deep": lambda s: LookaheadAgent(seed=s, blend=0.5),
+          "deep3": lambda s: LookaheadAgent(seed=s, turn_weights=(1 / 3, 1 / 3, 1 / 3)),
           "lookahead": lambda s: LookaheadAgent(seed=s), "heuristic": lambda s: HeuristicAgent()}
 
 
