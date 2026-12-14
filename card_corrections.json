@@ -1,12 +1,461 @@
 {
-  "_README": "Keys are card ids. Each value lists only the fields to overwrite on that card; every other field is left as upstream sent it. Keys starting with '_' are notes and are ignored. Use 'ID@*' plus '_for_name' to also cover alternate-art printings (ID@1, ID@2, ...) that share the card's name.",
-  "ST5-011": {
-    "_note": "Starter Deck PURPLE card; upstream leaves color empty, so it was landing in master_colorless_cardlist.json.",
+  "_README": "Keys are card ids. Each value lists only the fields to overwrite on that card; every other field is left as upstream sent it. Keys starting with '_' are notes and are ignored. Use 'ID@*' plus '_for_name' to also cover alternate-art printings (ID@1, ID@2, ...) that share the card's name. Note: ids written with an underscore (BS2_058@2) are separate upstream entries and need their own keys.",
+  "BS1-007": {
+    "_note": "Melon Bun Cookie: RED card; upstream color empty. Source: set numbering (BS1-006 and BS1-008 are both RED).",
+    "color": "RED",
+    "energyType": "RED MIX"
+  },
+  "BS1-010": {
+    "_note": "Devil Cookie: RED card; upstream color empty. Source: set numbering (BS1-009 and BS1-012 are both RED).",
+    "color": "RED",
+    "energyType": "RED MIX"
+  },
+  "BS1-011": {
+    "_note": "Cherry Ball Cookie: RED card; upstream color empty. Source: set numbering (BS1-009 and BS1-012 are both RED).",
+    "color": "RED",
+    "energyType": "RED MIX"
+  },
+  "BS1-019": {
+    "_note": "Walnut Cookie: RED card; upstream color empty. Source: set numbering (BS1-018 and BS1-022 are both RED).",
+    "color": "RED",
+    "energyType": "RED MIX"
+  },
+  "BS1-020": {
+    "_note": "Red Pepper Cookie: RED card; upstream color empty. Source: set numbering (BS1-018 and BS1-022 are both RED).",
+    "color": "RED",
+    "energyType": "RED MIX"
+  },
+  "BS1-021": {
+    "_note": "Whipped Cream Cookie: RED card; upstream color empty. Source: set numbering (BS1-018 and BS1-022 are both RED).",
+    "color": "RED",
+    "energyType": "RED MIX"
+  },
+  "BS1-027": {
+    "_note": "Ice Juggler Cookie: YELLOW card; upstream color empty. Source: cookierun.wiki.",
+    "color": "YELLOW",
+    "energyType": "YELLOW MIX"
+  },
+  "BS1-032": {
+    "_note": "Banana Cookie: YELLOW card; upstream color empty. Source: set numbering (BS1-031 and BS1-033 are both YELLOW).",
+    "color": "YELLOW",
+    "energyType": "YELLOW MIX"
+  },
+  "BS1-043": {
+    "_note": "Cheesecake Cookie: YELLOW card; upstream color empty. Source: set numbering (BS1-042 and BS1-044 are both YELLOW).",
+    "color": "YELLOW",
+    "energyType": "YELLOW MIX"
+  },
+  "BS1-045": {
+    "_note": "Firecracker Cookie: YELLOW card; upstream color empty. Source: set numbering (BS1-044 and BS1-048 are both YELLOW).",
+    "color": "YELLOW",
+    "energyType": "YELLOW MIX"
+  },
+  "BS1-046": {
+    "_note": "Apple Cookie: YELLOW card; upstream color empty. Source: set numbering (BS1-044 and BS1-048 are both YELLOW).",
+    "color": "YELLOW",
+    "energyType": "YELLOW MIX"
+  },
+  "BS1-047": {
+    "_note": "Pizza Cookie: YELLOW card; upstream color empty. Source: set numbering (BS1-044 and BS1-048 are both YELLOW).",
+    "color": "YELLOW",
+    "energyType": "YELLOW MIX"
+  },
+  "BS1-057": {
+    "_note": "Bellflower Cookie: GREEN card; upstream color empty. Source: set numbering (BS1-056 and BS1-058 are both GREEN).",
+    "color": "GREEN",
+    "energyType": "GREEN MIX"
+  },
+  "BS1-059": {
+    "_note": "Fig Cookie: GREEN card; upstream color empty. Source: set numbering (BS1-058 and BS1-062 are both GREEN).",
+    "color": "GREEN",
+    "energyType": "GREEN MIX"
+  },
+  "BS1-060": {
+    "_note": "Butterbear Cookie: GREEN card; upstream color empty. Source: set numbering (BS1-058 and BS1-062 are both GREEN).",
+    "color": "GREEN",
+    "energyType": "GREEN MIX"
+  },
+  "BS1-061": {
+    "_note": "Peach Cookie: GREEN card; upstream color empty. Source: set numbering (BS1-058 and BS1-062 are both GREEN).",
+    "color": "GREEN",
+    "energyType": "GREEN MIX"
+  },
+  "BS1-065": {
+    "_note": "Plum Cookie: GREEN card; upstream color empty. Source: set numbering (BS1-064 and BS1-066 are both GREEN).",
+    "color": "GREEN",
+    "energyType": "GREEN MIX"
+  },
+  "BS2-005": {
+    "_note": "Chili Pepper Cookie: RED card; upstream color empty. Source: set numbering (BS2-004 and BS2-006 are both RED).",
+    "color": "RED",
+    "energyType": "RED MIX"
+  },
+  "BS2-008": {
+    "_note": "Princess Cookie: YELLOW card; upstream color empty. Source: cookierun.wiki.",
+    "color": "YELLOW",
+    "energyType": "YELLOW MIX"
+  },
+  "BS2-016": {
+    "_note": "Mustard Cookie: GREEN card; upstream color empty. Source: set numbering (BS2-015 and BS2-017 are both GREEN).",
+    "color": "GREEN",
+    "energyType": "GREEN MIX"
+  },
+  "BS2-023": {
+    "_note": "DJ Cookie: BLUE card; upstream color empty. Source: set numbering (BS2-022 and BS2-025 are both BLUE).",
+    "color": "BLUE",
+    "energyType": "BLUE MIX"
+  },
+  "BS2-024": {
+    "_note": "Strawberry Cookie: BLUE card; upstream color empty. Source: set numbering (BS2-022 and BS2-025 are both BLUE).",
+    "color": "BLUE",
+    "energyType": "BLUE MIX"
+  },
+  "BS2-030": {
+    "_note": "Gumball Cookie: BLUE card; upstream color empty. Source: set numbering (BS2-029 and BS2-031 are both BLUE).",
+    "color": "BLUE",
+    "energyType": "BLUE MIX"
+  },
+  "BS2-032": {
+    "_note": "Blueberry Pie Cookie: BLUE card; upstream color empty. Source: set numbering (BS2-031 and BS2-033 are both BLUE).",
+    "color": "BLUE",
+    "energyType": "BLUE MIX"
+  },
+  "BS2-035": {
+    "_note": "Salt Cookie: BLUE card; upstream color empty. Source: set numbering (BS2-034 and BS2-036 are both BLUE).",
+    "color": "BLUE",
+    "energyType": "BLUE MIX"
+  },
+  "BS2-038": {
+    "_note": "Sparkling Cookie: BLUE card; upstream color empty. Source: set numbering (BS2-037 and BS2-039 are both BLUE).",
+    "color": "BLUE",
+    "energyType": "BLUE MIX"
+  },
+  "BS2-041": {
+    "_note": "Eggnog Cookie: BLUE card; upstream color empty. Source: set numbering (BS2-040 and BS2-042 are both BLUE).",
+    "color": "BLUE",
+    "energyType": "BLUE MIX"
+  },
+  "BS2-052": {
+    "_note": "Kumiho Cookie: PURPLE card; upstream color empty. Source: cookierun.wiki.",
     "color": "PURPLE",
     "energyType": "PURPLE MIX"
   },
-  "BS1-007": {
-      "_note": "RED card; mislabeled it was landing in master_colorless_cardlist.json.",
-      "color": "RED",
+  "BS2-053": {
+    "_note": "Ninja Cookie: PURPLE card; upstream color empty. Source: cookierun.wiki.",
+    "color": "PURPLE",
+    "energyType": "PURPLE MIX"
   },
+  "BS2-054": {
+    "_note": "Dino-Sour Cookie: PURPLE card; upstream color empty. Source: cookierun.wiki.",
+    "color": "PURPLE",
+    "energyType": "PURPLE MIX"
+  },
+  "BS2-058@2": {
+    "_note": "Alt-art of BS2-058; copied color/energyType from the base printing. Also fixes malformed type/cardLevel/isBan/isExtra/isLimit.",
+    "color": "PURPLE",
+    "energyType": "PURPLE",
+    "type": "COOKIE",
+    "cardLevel": "3",
+    "isBan": "0",
+    "isExtra": "0",
+    "isLimit": "0"
+  },
+  "BS2-058@3": {
+    "_note": "Alt-art of BS2-058; copied color/energyType from the base printing. Also fixes malformed type/cardLevel/isBan/isExtra/isLimit.",
+    "color": "PURPLE",
+    "energyType": "PURPLE",
+    "type": "COOKIE",
+    "cardLevel": "3",
+    "isBan": "0",
+    "isExtra": "0",
+    "isLimit": "0"
+  },
+  "BS2-058@4": {
+    "_note": "Alt-art of BS2-058; copied color/energyType from the base printing. Also fixes malformed type/cardLevel/isBan/isExtra/isLimit.",
+    "color": "PURPLE",
+    "energyType": "PURPLE",
+    "type": "COOKIE",
+    "cardLevel": "3",
+    "isBan": "0",
+    "isExtra": "0",
+    "isLimit": "0"
+  },
+  "BS2-059": {
+    "_note": "Cherry Blossom Cookie: PURPLE card; upstream color empty. Source: set numbering (BS2-058 and BS2-060 are both PURPLE).",
+    "color": "PURPLE",
+    "energyType": "PURPLE MIX"
+  },
+  "BS2-066": {
+    "_note": "Rose Cookie: PURPLE card; upstream color empty. Source: set numbering (BS2-065 and BS2-067 are both PURPLE).",
+    "color": "PURPLE",
+    "energyType": "PURPLE MIX"
+  },
+  "BS2-070": {
+    "_note": "Kiwi Cookie: PURPLE card; upstream color empty. Source: set numbering (BS2-069 and BS2-071 are both PURPLE).",
+    "color": "PURPLE",
+    "energyType": "PURPLE MIX"
+  },
+  "BS2-076": {
+    "_note": "Hero Cookie: PURPLE card; upstream color empty. Source: set numbering (BS2-075 and BS2-077 are both PURPLE).",
+    "color": "PURPLE",
+    "energyType": "PURPLE MIX"
+  },
+  "BS2_058@2": {
+    "_note": "Alt-art of BS2-058; copied color/energyType from the base printing.",
+    "color": "PURPLE",
+    "energyType": "PURPLE"
+  },
+  "BS2_058@3": {
+    "_note": "Alt-art of BS2-058; copied color/energyType from the base printing.",
+    "color": "PURPLE",
+    "energyType": "PURPLE"
+  },
+  "BS2_058@4": {
+    "_note": "Alt-art of BS2-058; copied color/energyType from the base printing.",
+    "color": "PURPLE",
+    "energyType": "PURPLE"
+  },
+  "BS3-024": {
+    "_note": "Dragon's Valley: RED card; upstream color empty. Source: cookierun.wiki.",
+    "color": "RED",
+    "energyType": "RED"
+  },
+  "BS3-121@5": {
+    "_note": "Alt-art of BS3-121; copied color/energyType from the base printing.",
+    "color": "PURPLE",
+    "energyType": "RED YELLOW GREEN BLUE PURPLE"
+  },
+  "BS3-121@6": {
+    "_note": "Alt-art of BS3-121; copied color/energyType from the base printing.",
+    "color": "PURPLE",
+    "energyType": "RED YELLOW GREEN BLUE PURPLE"
+  },
+  "BS3-121@7": {
+    "_note": "Alt-art of BS3-121; copied color/energyType from the base printing.",
+    "color": "PURPLE",
+    "energyType": "RED YELLOW GREEN BLUE PURPLE"
+  },
+  "BS3-121@8": {
+    "_note": "Alt-art of BS3-121; copied color/energyType from the base printing.",
+    "color": "PURPLE",
+    "energyType": "RED YELLOW GREEN BLUE PURPLE"
+  },
+  "BS4-026@2": {
+    "_note": "Alt-art of BS4-026; copied color/energyType from the base printing. Also fixes malformed type/cardLevel/isBan/isExtra/isLimit.",
+    "color": "YELLOW",
+    "energyType": "YELLOW",
+    "type": "COOKIE",
+    "cardLevel": "3",
+    "isBan": "0",
+    "isExtra": "0",
+    "isLimit": "0"
+  },
+  "BS4-042@2": {
+    "_note": "Alt-art of BS4-042; copied color/energyType from the base printing.",
+    "color": "YELLOW",
+    "energyType": "YELLOW"
+  },
+  "BS4-080@2": {
+    "_note": "Alt-art of BS4-080; copied color/energyType from the base printing.",
+    "color": "BLUE",
+    "energyType": "BLUE MIX"
+  },
+  "BS4-111@*": {
+    "_for_name": "Cookies of Legend",
+    "_note": "Pure (colorless) card per cookierun.wiki; cannot pay costs. Moves to master_pure_cardlist.json.",
+    "color": "PURE",
+    "energyType": "PURE"
+  },
+  "BS4_026@2": {
+    "_note": "Alt-art of BS4-026; copied color/energyType from the base printing.",
+    "color": "YELLOW",
+    "energyType": "YELLOW"
+  },
+  "BS5-111@*": {
+    "_for_name": "Wrath of the Dragons",
+    "_note": "Pure (colorless) card per cookierun.wiki; cannot pay costs. Moves to master_pure_cardlist.json.",
+    "color": "PURE",
+    "energyType": "PURE"
+  },
+  "BS6-091@2": {
+    "_note": "Schneeball Cookie: PURPLE card; upstream color empty. Source: set numbering (BS6-090 and BS6-092 are both PURPLE).",
+    "color": "PURPLE",
+    "energyType": "PURPLE"
+  },
+  "BS6-091@3": {
+    "_note": "Schneeball Cookie: PURPLE card; upstream color empty. Source: set numbering (BS6-090 and BS6-092 are both PURPLE).",
+    "color": "PURPLE",
+    "energyType": "PURPLE"
+  },
+  "BS7-005": {
+    "_note": "Marble Danish Cookie: RED card; upstream color empty. Source: set numbering (BS7-004 and BS7-006 are both RED).",
+    "color": "RED",
+    "energyType": "RED MIX"
+  },
+  "BS7-009": {
+    "_note": "Spicy Scovillia Student: RED card; upstream color empty. Source: set numbering (BS7-008 and BS7-010 are both RED).",
+    "color": "RED",
+    "energyType": "RED MIX"
+  },
+  "BS7-034": {
+    "_note": "Serious Paladin Trainee: YELLOW card; upstream color empty. Source: set numbering (BS7-033 and BS7-035 are both YELLOW).",
+    "color": "YELLOW",
+    "energyType": "YELLOW MIX"
+  },
+  "BS7-047": {
+    "_note": "Moon Rabbit Cookie: GREEN card; upstream color empty. Source: set numbering (BS7-046 and BS7-048 are both GREEN).",
+    "color": "GREEN",
+    "energyType": "GREEN MIX"
+  },
+  "BS7-080": {
+    "_note": "Peperoncino Cookie: BLUE card; upstream color empty. Source: set numbering (BS7-079 and BS7-081 are both BLUE).",
+    "color": "BLUE",
+    "energyType": "BLUE MIX"
+  },
+  "BS7-087": {
+    "_note": "Berry Parfaedia Student: PURPLE card; upstream color empty. Source: cookierun.wiki.",
+    "color": "PURPLE",
+    "energyType": "PURPLE MIX"
+  },
+  "BS7-099": {
+    "_note": "Werewolf Cookie: PURPLE card; upstream color empty. Source: set numbering (BS7-098 and BS7-100 are both PURPLE).",
+    "color": "PURPLE",
+    "energyType": "PURPLE MIX"
+  },
+  "BS7-108@*": {
+    "_for_name": "Arena of Glory",
+    "_note": "Pure (colorless) card per cookierun.wiki; cannot pay costs. Moves to master_pure_cardlist.json.",
+    "color": "PURE",
+    "energyType": "PURE"
+  },
+  "BS8-028@1": {
+    "_note": "Manager Cheesebird: YELLOW card; upstream color empty. Source: set numbering (BS8-027 and BS8-030 are both YELLOW).",
+    "color": "YELLOW",
+    "energyType": "YELLOW"
+  },
+  "BS8-029@1": {
+    "_note": "Miner Cheesebird: YELLOW card; upstream color empty. Source: set numbering (BS8-027 and BS8-030 are both YELLOW).",
+    "color": "YELLOW",
+    "energyType": "YELLOW"
+  },
+  "BS8-032@2": {
+    "_note": "Alt-art of BS8-032; copied color/energyType from the base printing.",
+    "color": "YELLOW",
+    "energyType": "YELLOW"
+  },
+  "BS8-033@1": {
+    "_note": "Centipede Cookie: YELLOW card; upstream color empty. Source: set numbering (BS8-032 and BS8-034 are both YELLOW).",
+    "color": "YELLOW",
+    "energyType": "YELLOW MIX"
+  },
+  "BS8-083@2": {
+    "_note": "Alt-art of BS8-083; copied color/energyType from the base printing.",
+    "color": "BLUE",
+    "energyType": "BLUE"
+  },
+  "ST1-005": {
+    "_note": "Leek Cookie: RED card; upstream color empty. Source: starter deck.",
+    "color": "RED",
+    "energyType": "RED MIX"
+  },
+  "ST1-006": {
+    "_note": "GingerBright: RED card; upstream color empty. Source: starter deck.",
+    "color": "RED",
+    "energyType": "RED MIX"
+  },
+  "ST1-011": {
+    "_note": "GingerBrave: RED card; upstream color empty. Source: starter deck.",
+    "color": "RED",
+    "energyType": "RED MIX"
+  },
+  "ST1-012": {
+    "_note": "Zombie Cookie: RED card; upstream color empty. Source: starter deck.",
+    "color": "RED",
+    "energyType": "RED MIX"
+  },
+  "ST1-014": {
+    "_note": "Peperoncino Cookie: RED card; upstream color empty. Source: starter deck.",
+    "color": "RED",
+    "energyType": "RED MIX"
+  },
+  "ST2-002": {
+    "_note": "Strawberry Cookie: YELLOW card; upstream color empty. Source: starter deck.",
+    "color": "YELLOW",
+    "energyType": "YELLOW MIX"
+  },
+  "ST2-006": {
+    "_note": "GingerBright: YELLOW card; upstream color empty. Source: starter deck.",
+    "color": "YELLOW",
+    "energyType": "YELLOW MIX"
+  },
+  "ST2-009": {
+    "_note": "GingerBrave: YELLOW card; upstream color empty. Source: starter deck.",
+    "color": "YELLOW",
+    "energyType": "YELLOW MIX"
+  },
+  "ST2-013": {
+    "_note": "Cheesecake Cookie: YELLOW card; upstream color empty. Source: starter deck.",
+    "color": "YELLOW",
+    "energyType": "YELLOW MIX"
+  },
+  "ST3-003": {
+    "_note": "GingerBright: GREEN card; upstream color empty. Source: starter deck.",
+    "color": "GREEN",
+    "energyType": "GREEN MIX"
+  },
+  "ST3-006": {
+    "_note": "Beet Cookie: GREEN card; upstream color empty. Source: starter deck.",
+    "color": "GREEN",
+    "energyType": "GREEN MIX"
+  },
+  "ST3-012": {
+    "_note": "GingerBrave: GREEN card; upstream color empty. Source: starter deck.",
+    "color": "GREEN",
+    "energyType": "GREEN MIX"
+  },
+  "ST3-013": {
+    "_note": "Knight Cookie: GREEN card; upstream color empty. Source: starter deck.",
+    "color": "GREEN",
+    "energyType": "GREEN MIX"
+  },
+  "ST4-001": {
+    "_note": "Candy Diver Cookie: BLUE card; upstream color empty. Source: starter deck.",
+    "color": "BLUE",
+    "energyType": "BLUE MIX"
+  },
+  "ST4-002": {
+    "_note": "Snow Sugar Cookie: BLUE card; upstream color empty. Source: starter deck.",
+    "color": "BLUE",
+    "energyType": "BLUE MIX"
+  },
+  "ST4-005": {
+    "_note": "GingerBright: BLUE card; upstream color empty. Source: starter deck.",
+    "color": "BLUE",
+    "energyType": "BLUE MIX"
+  },
+  "ST4-011": {
+    "_note": "GingerBrave: BLUE card; upstream color empty. Source: starter deck.",
+    "color": "BLUE",
+    "energyType": "BLUE MIX"
+  },
+  "ST5-002": {
+    "_note": "GingerBright: PURPLE card; upstream color empty. Source: starter deck.",
+    "color": "PURPLE",
+    "energyType": "PURPLE MIX"
+  },
+  "ST5-005": {
+    "_note": "Cream Puff Cookie: PURPLE card; upstream color empty. Source: starter deck.",
+    "color": "PURPLE",
+    "energyType": "PURPLE MIX"
+  },
+  "ST5-009": {
+    "_note": "GingerBrave: PURPLE card; upstream color empty. Source: starter deck.",
+    "color": "PURPLE",
+    "energyType": "PURPLE MIX"
+  },
+  "ST5-011": {
+    "_note": "Tiger Lily Cookie: PURPLE card; upstream color empty. Source: starter deck.",
+    "color": "PURPLE",
+    "energyType": "PURPLE MIX"
+  }
 }
