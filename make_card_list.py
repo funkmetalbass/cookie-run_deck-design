@@ -223,7 +223,7 @@ def write_buckets(cards: list[dict], out_dir: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("out_dir", nargs="?", default="cards",
+    parser.add_argument("out_dir", nargs="?", default="card_lists",
                         help="directory to write the per-color files into")
     parser.add_argument("--corrections", type=Path, default=CORRECTIONS_FILE,
                         help="path to the manual corrections JSON")
