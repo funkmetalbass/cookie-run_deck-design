@@ -1,0 +1,141 @@
+"""Cards in my_decks/deck_red_blossom.txt."""
+from .base import (VANILLA, Ability, CardEffects, Item, Trap, FLIP_DISCARD_GAIN_HP, FLIP_DRAW_1,
+                   buff_attack, opp_cookies, optional_pay, own_cookies, ping, register)
+
+R, N = "RED", "MIX"
+
+
+def _arena_dealt(g, p):
+    return bool(g.turn_flag(p, "arena_effect_damage"))
+
+
+# Blossom Cookie (P-103)
+def _blossom_play(g, p, ck):
+    if opp_cookies(g, p) and optional_pay(g, p, (R,), why="ping"):
+        ping(g, p, ck, 1)
+
+
+def _blossom_then(g, p, attacker, target):
+    t = g.choose(p, "cost_reduce", own_cookies(g, p, lambda c: c.card.has_kw("arena"), exclude=attacker))
+    if t is not None:
+        g.add_mod(t, "cost_reduce", R)
+
+
+register("P-103", on_play=_blossom_play, attack_then=_blossom_then,
+         notes="Not Arena itself per card data; its Then only helps other Arena Cookies.")
+
+# Espresso Cookie (ST1-009): +1 attack damage while your break area is LV.6+
+register("ST1-009", atk_bonus=lambda g, p, ck: 1 if p.break_level >= 6 else 0)
+
+# FLIP Cookies
+register("ST1-015", "ST1-001", "ST1-004", flip=FLIP_DISCARD_GAIN_HP)   # Pistachio, Princess, Carrot
+register("ST1-013", flip=FLIP_DRAW_1)                                  # Adventurer
+
+# Vanilla
+register("ST1-014", effects=VANILLA)   # Peperoncino
+register("ST1-006", effects=VANILLA)   # GingerBright
+
+# Cherry Blossom Cookie (ST1-008): Activate, once/turn, RR + rest: up to 2 opp Cookies take 1 each
+register("ST1-008", activates=[Ability(
+    "Cherry Blossom", cost=(R, R), once_per_turn=True, rest_self=True, tag="damage",
+    can=lambda g, p, src: bool(opp_cookies(g, p)),
+    run=lambda g, p, src: ping(g, p, src, 1, count=2))])
+
+# Strawberry Crepe Cookie (P-051): Activate, once/turn, R: if break LV.2+, opp LV.1 Cookie takes 2
+register("P-051", activates=[Ability(
+    "Magichanical Engineering", cost=(R,), once_per_turn=True, tag="damage",
+    can=lambda g, p, src: p.break_level >= 2 and bool(opp_cookies(g, p, lambda c: c.level == 1)),
+    run=lambda g, p, src: ping(g, p, src, 2, pred=lambda c: c.level == 1))])
+
+
+# Mint Choco Cookie (ST1-007): On Play, R: another of your Cookies +1 attack this turn
+def _mint_play(g, p, ck):
+    if own_cookies(g, p, exclude=ck) and optional_pay(g, p, (R,), why="buff"):
+        buff_attack(g, p, 1, exclude=ck)
+
+
+register("ST1-007", on_play=_mint_play)
+
+
+# Ninja Cookie (ST1-002): On Play, R: if break LV.6+, ping 1
+def _ninja_play(g, p, ck):
+    if p.break_level >= 6 and opp_cookies(g, p) and optional_pay(g, p, (R,), why="ping"):
+        ping(g, p, ck, 1)
+
+
+register("ST1-002", on_play=_ninja_play)
+
+# Items
+register("ST1-019", item=Item(tag="buff", can=lambda g, p: bool(p.battle),
+                              run=lambda g, p: buff_attack(g, p, 1)))           # Fiery Jelly Clump
+_knife_ok = lambda c: c.remaining_hp == 1 and c.level >= 2
+register("ST1-017", item=Item(tag="buff", can=lambda g, p: bool(own_cookies(g, p, _knife_ok)),
+                              run=lambda g, p: buff_attack(g, p, 2, pred=_knife_ok)))  # Exceptional Cake Knife
+register("ST1-016", item=Item(tag="damage", can=lambda g, p: bool(opp_cookies(g, p)),
+                              run=lambda g, p: ping(g, p, None, 1)))            # Icky Sticky Jelly
+
+
+def _snail(g, p):
+    t = g.choose(p, "protect", own_cookies(g, p, lambda c: c.remaining_hp == 1))
+    if t is not None:
+        g.add_mod(t, "dmg_in", -2, until_turn=g.turn + 1)
+
+
+register("ST1-018", item=Item(tag="defense", run=_snail,
+                              can=lambda g, p: bool(own_cookies(g, p, lambda c: c.remaining_hp == 1))))
+
+
+# Traps
+def _debuff(g, o, amount, attacker):
+    t = g.choose(o, "debuff_attack", opp_cookies(g, o), attacker=attacker)
+    if t is not None:
+        g.add_mod(t, "atk_out", -amount)
+    return t
+
+
+register("ST1-020", trap=Trap(run=lambda g, o, a, t: _debuff(g, o, 2, a)))      # Overhydrated Dough Swamp
+register("ST1-021", trap=Trap(                                                   # Ouch-Inducing Star Jelly
+    can=lambda g, o, a, t: bool(opp_cookies(g, o, lambda c: c.remaining_hp == 1)),
+    run=lambda g, o, a, t: ping(g, o, None, 1, pred=lambda c: c.remaining_hp == 1)))
+
+
+def _golem(g, o, attacker, target):
+    t = _debuff(g, o, 2, attacker)
+    if t is not None and optional_pay(g, o, (R, R), why="ping"):
+        g.deal_damage(t, 1, source=None, kind="effect", source_player=o)
+
+
+register("BS7-021", trap=Trap(                                                   # Labyrinth Golem Attack
+    can=lambda g, o, a, t: bool(own_cookies(g, o, lambda c: c.card.has_kw("arena"))),
+    run=_golem))
+
+# Scovillia Quarters (BS7-022) stage: Activate, R + rest: if Arena effect damage this turn, ping 1
+register("BS7-022", activates=[Ability(
+    "Scovillia Quarters", cost=(R,), rest_self=True, tag="damage",
+    can=lambda g, p, src: _arena_dealt(g, p) and bool(opp_cookies(g, p)),
+    run=lambda g, p, src: ping(g, p, None, 1))])
+
+# Chili Pepper Cookie (BS7-013): your RED Arena LV.2+ Cookies deal +1 effect damage
+register("BS7-013", effect_dmg_bonus=lambda g, p, src, holder:
+         1 if src.card.color == "RED" and src.card.has_kw("arena") and src.level >= 2 else 0)
+
+# Cream Unicorn Cookie (BS7-016): On Play, if Arena effect damage this turn, draw 1
+register("BS7-016", on_play=lambda g, p, ck: _arena_dealt(g, p) and g.draw(p, 1))
+
+# Mala Sauce Cookie (BS7-004): Activate, once/turn, R: if Arena effect damage this turn, ping 1
+register("BS7-004", activates=[Ability(
+    "Even Spicier!", cost=(R,), once_per_turn=True, tag="damage",
+    can=lambda g, p, src: _arena_dealt(g, p) and bool(opp_cookies(g, p)),
+    run=lambda g, p, src: ping(g, p, src, 1))])
+
+
+# Crushed Pepper Cookie (BS4-013): Activate once/turn R: ping 1. Attack Then, optional R: 1 more damage.
+def _crushed_then(g, p, attacker, target):
+    if target in g.opp(p).battle and optional_pay(g, p, (R,), why="ping"):
+        g.deal_damage(target, 1, source=attacker, kind="effect", source_player=p)
+
+
+register("BS4-013", attack_then=_crushed_then, activates=[Ability(
+    "Burning Passion", cost=(R,), once_per_turn=True, tag="damage",
+    can=lambda g, p, src: bool(opp_cookies(g, p)),
+    run=lambda g, p, src: ping(g, p, src, 1))])
