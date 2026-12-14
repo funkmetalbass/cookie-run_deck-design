@@ -1,0 +1,12 @@
+{
+  "_README": "Keys are card ids. Each value lists only the fields to overwrite on that card; every other field is left as upstream sent it. Keys starting with '_' are notes and are ignored. Use 'ID@*' plus '_for_name' to also cover alternate-art printings (ID@1, ID@2, ...) that share the card's name.",
+  "ST5-011": {
+    "_note": "Starter Deck PURPLE card; upstream leaves color empty, so it was landing in master_colorless_cardlist.json.",
+    "color": "PURPLE",
+    "energyType": "PURPLE MIX"
+  },
+  "BS1-007": {
+      "_note": "RED card; mislabeled it was landing in master_colorless_cardlist.json.",
+      "color": "RED",
+  },
+}
