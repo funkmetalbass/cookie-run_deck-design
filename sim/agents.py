@@ -211,3 +211,143 @@ class HeuristicAgent:
         dmg = g.attack_damage(a.source, a.target)
         kill = dmg >= a.target.remaining_hp
         return (kill * a.target.level * 10) + min(dmg, a.target.remaining_hp) + a.target.level * 0.5
+
+
+# =============================================================================== lookahead
+WIN = 1000.0
+
+
+def evaluate(g, p) -> float:
+    """Static score of a position from p's point of view (higher is better for p)."""
+    o = g.opp(p)
+
+    def danger(b):          # break-area LV: each level hurts more as 10 approaches
+        return b + max(0, b - 5) * 0.8 + max(0, b - 7) * 1.5
+
+    def board(pl):
+        v = 0.0
+        for ck in pl.battle:
+            v += 1.2 * ck.level + 0.7 * ck.remaining_hp + 0.8 * ck.card.attack_damage
+        if not pl.battle:
+            v -= 4
+        return v
+
+    def resources(pl):
+        sup = len(pl.support)
+        hand_cookies = len(pl.cookies_in_hand())
+        return (0.9 * min(sup, 7) + 0.3 * max(0, sup - 7)
+                + 0.35 * min(len(pl.hand), 8)
+                + (1.5 if hand_cookies else -3.0))
+
+    return (6.0 * (danger(o.break_level) - danger(p.break_level))
+            + board(p) - board(o)
+            + resources(p) - resources(o)
+            - THREAT_WEIGHT * threat(g, o, p))
+
+
+THREAT_WEIGHT = 4.0
+
+
+def threat(g, att_p, def_p) -> float:
+    """Break-area LV att_p could inflict on def_p's battle area on att_p's next turn: every Cookie
+    untaps, support refreshes, and each attacker KOs the highest-level target it can. Ignores traps
+    and effects; it's a quick estimate of what the opponent threatens."""
+    energy = len(att_p.support)
+    targets = sorted(def_p.battle, key=lambda c: -c.level)
+    hp = {c.uid: c.remaining_hp for c in targets}
+    dealt = 0.0
+    for a in sorted(att_p.battle, key=lambda c: -c.card.attack_damage):
+        cost = len(a.card.attack_cost)
+        dmg = a.card.attack_damage + g.mod_sum(a, "atk_out") * 0
+        cont = g.effects(a.card).atk_bonus
+        if cont:
+            dmg += cont(g, att_p, a)
+        if cost > energy or dmg <= 0:
+            continue
+        alive = [t for t in targets if hp[t.uid] > 0]
+        if not alive:
+            break
+        kill = [t for t in alive if hp[t.uid] <= dmg]
+        t = kill[0] if kill else alive[0]
+        energy -= cost
+        hp[t.uid] -= dmg
+        if hp[t.uid] <= 0:
+            dealt += t.level
+    return dealt
+
+
+class LookaheadAgent(HeuristicAgent):
+    """Plans one turn ahead.
+
+    For each main-phase action (and each support-phase card), it copies the game, re-shuffles the
+    hidden cards it can't know, applies the option, finishes its own turn with the rule-of-thumb
+    policy, plays the opponent's whole next turn with the same policy, and scores the result with
+    `evaluate`. It picks the option with the best average over `samples` shuffles. Other small
+    decisions (targets, traps) still use the HeuristicAgent rules."""
+
+    name = "lookahead-v1"
+
+    def __init__(self, samples: int = 2, opponent_turn: bool = False, seed: int = 0):
+        self.samples = samples
+        self.opponent_turn = opponent_turn
+        self.rng = random.Random(seed)
+        self.base = HeuristicAgent()
+
+    # ---------------------------------------------------------- rollouts
+    def _rollout(self, g, p, apply) -> float:
+        """apply(c, cp) performs the option in clone c; returns True if the turn should end now."""
+        from .engine import GameOver
+        total = 0.0
+        for _ in range(self.samples):
+            c = g.clone(viewer=p.idx, seed=self.rng.randrange(1 << 30))
+            for pl in c.players:
+                pl.agent = self.base
+            cp = c.players[p.idx]
+            try:
+                end_now = apply(c, cp)
+                if not end_now:
+                    c.main_phase(cp)
+                c.end_turn(cp)
+                if self.opponent_turn:
+                    c.turn += 1
+                    c.turn_player = 1 - p.idx
+                    c.play_turn()
+                total += evaluate(c, cp)
+            except GameOver as e:
+                total += 0.0 if e.winner is None else (WIN if e.winner == p.idx else -WIN)
+        return total / self.samples
+
+    @staticmethod
+    def _translate(c, a: Action) -> Action:
+        return Action(a.kind, card=a.card, source=c.find(a.source), target=c.find(a.target), ability=a.ability)
+
+    # ---------------------------------------------------------- decisions
+    def choose_action(self, g, p, actions):
+        if len(actions) == 1:
+            return actions[0]
+        best, best_score = None, None
+        for a in actions:
+            if a.kind == "end":
+                score = self._rollout(g, p, lambda c, cp: True)
+            else:
+                def apply(c, cp, a=a):
+                    c.do_action(cp, self._translate(c, a))
+                    return False
+                score = self._rollout(g, p, apply)
+            if best_score is None or score > best_score:
+                best, best_score = a, score
+        return best
+
+    def choose(self, g, p, purpose, options, optional, ctx):
+        if purpose == "support" and g.turn_player == p.idx:
+            cands = list({c.id: c for c in options}.values()) + [None]
+            best, best_score = None, None
+            for card in cands:
+                def apply(c, cp, card=card):
+                    c.place_support(cp, card if card is None or card in cp.hand else None)
+                    return False
+                score = self._rollout(g, p, apply)
+                if best_score is None or score > best_score:
+                    best, best_score = card, score
+            return best
+        return super().choose(g, p, purpose, options, optional, ctx)

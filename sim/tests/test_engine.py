@@ -466,3 +466,50 @@ def test_pompom_blocks_opponent_lv2_on_play():
     g.turn_player = 0
     g.play_cookie(o, C("BS7-074"), "hand")
     assert o.hand == []
+
+
+# --------------------------------------------------------------- cloning and lookahead AI
+def _snapshot(g):
+    return [(len(p.deck), sorted(c.id for c in p.hand), len(p.trash), p.break_level, len(p.support),
+             [(c.uid, c.remaining_hp, c.rested) for c in p.battle]) for p in g.players]
+
+
+def test_clone_is_independent():
+    g = Game(load_deck(RED_DECK), load_deck(GREEN_DECK), HeuristicAgent(), HeuristicAgent(), seed=5)
+    g.setup()
+    g.turn = 1
+    before = _snapshot(g)
+    c = g.clone()
+    assert _snapshot(c) == before
+    c.turn_player = g.turn_player
+    c.play_turn()
+    c.players[0].battle[0].hp.clear()
+    assert _snapshot(g) == before
+
+
+def test_clone_hides_opponent_hand():
+    g = Game(load_deck(RED_DECK), load_deck(GREEN_DECK), HeuristicAgent(), HeuristicAgent(), seed=5)
+    g.setup()
+    hands = {tuple(sorted(c.id for c in g.clone(viewer=0, seed=s).players[1].hand)) for s in range(20)}
+    mine = {tuple(c.id for c in g.clone(viewer=0, seed=s).players[0].hand) for s in range(20)}
+    assert len(hands) > 1 and len(mine) == 1
+
+
+def test_find_maps_objects_by_uid():
+    g = blank_game()
+    a = put(g, 0, "ST1-014")
+    c = g.clone()
+    assert c.find(a) is not a and c.find(a).uid == a.uid
+
+
+@pytest.mark.parametrize("deck", [RED_DECK, GREEN_DECK, BLUE_DECK])
+def test_lookahead_agent_plays_full_games(deck):
+    from sim.agents import LookaheadAgent
+    d = load_deck(deck)
+    for seed in range(3):
+        g = Game(d, load_deck(RED_DECK), LookaheadAgent(seed=seed), HeuristicAgent(), seed=seed)
+        assert isinstance(g.run(), GameOver)
+        for p in g.players:
+            n = len(p.deck) + len(p.hand) + len(p.trash) + len(p.break_area) + len(p.support) + len(p.extra) \
+                + len(p.limbo) + sum(1 + len(c.hp) + len(c.equips) for c in p.battle) + (1 if p.stage else 0)
+            assert n == 60

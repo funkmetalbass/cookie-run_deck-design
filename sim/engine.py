@@ -641,6 +641,12 @@ class Game:
     # ---------------------------------------------------------------- turn
     def play_turn(self):
         p = self.players[self.turn_player]
+        self.start_turn(p)
+        self.support_phase(p)
+        self.main_phase(p)
+        self.end_turn(p)
+
+    def start_turn(self, p: Player):
         # 6-2 active
         for ck in p.battle:
             ck.rested = False
@@ -651,13 +657,20 @@ class Game:
         # 6-3 draw
         if self.turn != 1:
             self.draw(p, 2)
+
+    def support_phase(self, p: Player):
         # 6-4 support
         if p.hand:
             pick = self.choose(p, "support", p.hand, optional=True)
-            if pick is not None:
-                p.hand.remove(pick)
-                p.support.append(SupportCard(pick))
-                self.say(f"P{p.idx} puts {pick.name} in support ({len(p.support)} total)")
+            self.place_support(p, pick)
+
+    def place_support(self, p: Player, pick):
+        if pick is not None:
+            p.hand.remove(pick)
+            p.support.append(SupportCard(pick))
+            self.say(f"P{p.idx} puts {pick.name} in support ({len(p.support)} total)")
+
+    def main_phase(self, p: Player):
         # 6-5 main
         for _ in range(MAX_ACTIONS_PER_TURN):
             acts = self.legal_actions(p)
@@ -665,6 +678,8 @@ class Game:
             if a is None or a.kind == "end":
                 break
             self.do_action(p, a)
+
+    def end_turn(self, p: Player):
         # 6-6 end
         for ck in list(p.battle):
             eff = self.effects(ck.card)
@@ -676,6 +691,53 @@ class Game:
             for ck in pl.battle:
                 ck.level_override = None
         self.check_defeat()
+
+    # ---------------------------------------------------------------- cloning (for lookahead AI)
+    def clone(self, viewer: int | None = None, seed: int | None = None) -> "Game":
+        """Copy of the game state for planning. Card objects are shared (immutable); everything that
+        changes is copied. With viewer set, hidden information is re-randomised from that player's
+        point of view: both decks are shuffled and the opponent's hand is redrawn from their
+        hand + deck, so a plan can't rely on cards the player couldn't know."""
+        c = Game.__new__(Game)
+        c.reg, c.rng = self.reg, random.Random(seed)
+        c.first, c.turn, c.turn_player = self.first, self.turn, self.turn_player
+        c.mods = [Mod(m.target_uid, m.kind, m.value, m.until_turn, m.battle_only) for m in self.mods]
+        c.flags = dict(self.flags)
+        c.battle_fainted = []
+        c.pending_replace = list(self.pending_replace)
+        c.verbose, c.log, c.result, c.in_setup = False, [], None, self.in_setup
+        c.players = []
+        for p in self.players:
+            q = Player(p.idx, p.agent, list(p.deck), list(p.hand), list(p.trash), list(p.break_area),
+                       [], [SupportCard(s.card, s.rested) for s in p.support], None, list(p.extra),
+                       list(p.limbo), p.name)
+            for ck in p.battle:
+                q.battle.append(CookieInPlay(ck.card, ck.owner, list(ck.hp), ck.rested, list(ck.equips),
+                                             ck.played_turn, ck.played_from, ck.uid, dict(ck.used),
+                                             ck.level_override))
+            if p.stage:
+                q.stage = StageInPlay(p.stage.card, p.stage.owner, p.stage.rested, p.stage.uid,
+                                      dict(p.stage.used))
+            c.players.append(q)
+        if viewer is not None:
+            me, opp = c.players[viewer], c.players[1 - viewer]
+            c.rng.shuffle(me.deck)
+            pool = opp.hand + opp.deck
+            c.rng.shuffle(pool)
+            opp.hand, opp.deck = pool[:len(opp.hand)], pool[len(opp.hand):]
+        return c
+
+    def find(self, obj):
+        """The object in this (cloned) game matching obj from the original, by uid."""
+        if obj is None:
+            return None
+        for p in self.players:
+            for ck in p.battle:
+                if ck.uid == obj.uid:
+                    return ck
+            if p.stage and p.stage.uid == obj.uid:
+                return p.stage
+        return None
 
     def run(self) -> GameOver:
         try:
