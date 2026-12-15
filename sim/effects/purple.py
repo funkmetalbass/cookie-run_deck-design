@@ -1,4 +1,4 @@
-"""Cards in my_decks/deck_purple_rye.txt."""
+"""Purple cards: those in my_decks/deck_purple_moonlight.txt plus tested candidates."""
 from .base import (Ability, Item, Trap, FLIP_DRAW_1, discard, flip_attack, opp_cookies, optional_pay,
                    own_cookies, ping, play_from, register, remove_cookie)
 
@@ -403,3 +403,150 @@ register("BS8-121", item=Item(tag="utility", run=_concoction))              # Bl
 register("BS8-113", activates=[Ability(                                     # Knight Cookie
     "Knight", once_per_turn=True, tag="untap",
     can=lambda g, p, src: _t15(p) and src.rested, run=lambda g, p, src: setattr(src, "rested", False))])
+
+
+# ------------------------------------------------------------------ candidates for rebuilding Purple
+from .base import VANILLA  # noqa: E402
+
+for _id in ("BS2-053", "BS10-101", "BS4-097", "BS7-099", "BS3-110", "BS9-109"):
+    register(_id, effects=VANILLA)  # Ninja (L1 4HP), Onion (L2 5HP), Cream Puff (L2 5HP), Werewolf, Purple Yam (L3), Candy Corn
+register("BS10-109", effects=VANILLA, notes="'placed into trash -> mill 3' trigger not implemented")  # Licorice (L2 5HP)
+
+
+def _remove_opp_if(g, p, pred, cost):
+    if opp_cookies(g, p, pred) and optional_pay(g, p, cost, purpose="pay_optional"):
+        t = g.choose(p, "remove_opp", opp_cookies(g, p, pred), optional=False)
+        remove_cookie(g, g.opp(p), t, "trash")
+
+
+# Carol (ST5-010): On Play, P: opp Cookie with 2 or less HP -> trash
+register("ST5-010", on_play=lambda g, p, ck: _remove_opp_if(g, p, lambda c: c.remaining_hp <= 2, (P,)))
+
+
+# Wind Archer (BS2-058): On Play, P: opp LV.3 Cookie -> trash. Attack Then: if 15+ in trash, ping 1
+register("BS2-058", on_play=lambda g, p, ck: _remove_opp_if(g, p, lambda c: c.level == 3, (P,)),
+         attack_then=lambda g, p, a, t: len(p.trash) >= 15 and ping(g, p, a, 1))
+
+# Purple Yam (BS2-065, L3 PPPP 4): On Play, P: opponent's stage -> trash
+def _yam_stage(g, p, ck):
+    o = g.opp(p)
+    if o.stage and optional_pay(g, p, (P,)):
+        o.trash.append(o.stage.card)
+        o.stage = None
+
+
+register("BS2-065", on_play=_yam_stage)
+
+
+# Poison Mushroom (BS2-055, L3): On Play, P: all LV.2- Cookies in both battle areas -> trash
+def _mushroom(g, p, ck):
+    o = g.opp(p)
+    theirs = opp_cookies(g, p, lambda c: c.level <= 2)
+    mine = own_cookies(g, p, lambda c: c.level <= 2, exclude=ck)
+    if not theirs:
+        return
+    # play it only when it removes more of theirs than ours (weighted by remaining HP)
+    if sum(c.remaining_hp + c.level for c in theirs) <= sum(c.remaining_hp + c.level for c in mine):
+        return
+    if optional_pay(g, p, (P,)):
+        for c in theirs:
+            remove_cookie(g, o, c, "trash")
+        for c in own_cookies(g, p, lambda c: c.level <= 2, exclude=ck):
+            remove_cookie(g, p, c, "trash")
+
+
+register("BS2-055", on_play=_mushroom)
+
+
+# Moonlight (BS4-089, L3 6HP): On Play, mill opp 5; if opp has 2 Cookies, one of them -> trash.
+# Attack Then: if opp trash 15+, draw 2 and discard 1
+def _moon4_play(g, p, ck):
+    o = g.opp(p)
+    g.mill(o, 5)
+    if len(o.battle) == 2:
+        t = g.choose(p, "remove_opp", opp_cookies(g, p))
+        if t is not None:
+            remove_cookie(g, o, t, "trash")
+
+
+def _moon4_then(g, p, a, t):
+    if len(g.opp(p).trash) >= 15:
+        g.draw(p, 2)
+        discard(g, p)
+
+
+register("BS4-089", on_play=_moon4_play, attack_then=_moon4_then)
+
+
+# Cream Unicorn (BS2-068, L2 5HP): On Play, discard 1: return a PURPLE card from trash to hand
+def _unicorn(g, p, ck):
+    opts = [c for c in p.trash if _purple(c)]
+    if p.hand and opts and optional_pay(g, p, ()):
+        discard(g, p)
+        pick = g.choose(p, "return_to_hand", [c for c in p.trash if _purple(c)])
+        if pick is not None:
+            p.trash.remove(pick)
+            p.hand.append(pick)
+
+
+register("BS2-068", on_play=_unicorn)
+
+# Witchberry (P-055, L2): On Play, if opp trash 15+, opp LV.1 Cookie takes 2
+register("P-055", on_play=lambda g, p, ck: len(g.opp(p).trash) >= 15
+         and ping(g, p, ck, 2, pred=lambda c: c.level == 1))
+
+
+# Traps
+def _debuff(g, o, a, n, pred=None):
+    c = g.choose(o, "debuff_attack", opp_cookies(g, o, pred), attacker=a)
+    if c is not None:
+        g.add_mod(c, "atk_out", -n)
+    return c
+
+
+def _altar(g, o, a, t):
+    _debuff(g, o, a, 3)
+    if len(o.trash) >= 15:
+        x = g.choose(o, "remove_opp", opp_cookies(g, o, lambda c: c.remaining_hp <= 2))
+        if x is not None:
+            remove_cookie(g, g.opp(o), x, "trash")
+
+
+register("BS3-117", trap=Trap(run=_altar))                                                  # Chocolate Altar of the Fallen
+register("BS2-080", trap=Trap(can=lambda g, o, a, t: len(o.trash) >= 15,
+                              run=lambda g, o, a, t: _debuff(g, o, a, 3)))                  # Abandoned Cloud Nest
+register("ST10-017", trap=Trap(run=lambda g, o, a, t: (_debuff(g, o, a, 2), g.mill(o, 3))))  # Inside the Clock Tower
+register("ST10-019", trap=Trap(run=lambda g, o, a, t: _debuff(g, o, a, 2 if len(o.trash) >= 20 else 1)))  # Sleeping Moon
+
+
+def _reunion(g, o, a, t):
+    _debuff(g, o, a, 2)
+    opts = [c for c in o.trash if c.is_cookie and _purple(c) and c.level == 3]
+    pick = g.choose(o, "return_to_hand", opts) if opts else None
+    if pick is not None:
+        o.trash.remove(pick)
+        o.hand.append(pick)
+
+
+register("ST10-018", trap=Trap(run=_reunion))                                               # Reunion of Star and Moon
+
+
+# Items
+def _shards(g, p):
+    ping(g, p, None, 2)
+    g.mill(p, 3)
+
+
+register("BS4-107", item=Item(tag="damage", run=_shards,
+                              can=lambda g, p: len(g.opp(p).trash) >= 15 and bool(opp_cookies(g, p))))  # Moonlight Shards
+
+
+def _incantation(g, p):
+    m = g.choose(p, "sacrifice_own", own_cookies(g, p, lambda c: _purple(c.card) and c.level == 1), optional=False)
+    remove_cookie(g, p, m, "trash")
+    ping(g, p, None, 2)
+
+
+register("BS2-077", item=Item(tag="damage", run=_incantation,
+                              can=lambda g, p: bool(own_cookies(g, p, lambda c: _purple(c.card) and c.level == 1))
+                              and bool(opp_cookies(g, p))))                                 # Forbidden Incantation
