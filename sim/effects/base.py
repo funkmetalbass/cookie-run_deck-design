@@ -95,6 +95,7 @@ class CardEffects:
     item: Optional[Item] = None
     trap: Optional[Trap] = None
     blocker: Optional[Blocker] = None
+    damage_cap: Optional[int] = None                  # 'any damage of N+1 or more received is reduced to N'
     notes: str = ""
 
 

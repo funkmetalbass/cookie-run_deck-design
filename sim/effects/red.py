@@ -174,3 +174,114 @@ register("BS7-015", attack_then=_crushed7_then)
 
 # Jalapeño Cookie (BS7-018, Arena): attack 4; Then, if another Arena Cookie, ping 1
 register("BS7-018", attack_then=lambda g, p, a, t: _other_arena(g, p, a) and ping(g, p, a, 1))
+
+
+# ------------------------------------------------------------------ candidates for improving Red vs Blue
+from .base import discard, remove_cookie  # noqa: E402,F401
+
+for _id in ("BS1-021", "BS5-002", "BS8-014", "ST6-003", "BS7-005", "BS9-004", "BS3-015", "BS13-002",
+            "BS4-017", "BS8-007", "BS1-007", "BS6-005"):
+    register(_id, effects=VANILLA)  # Whipped Cream, Strawberry, Pomegranate, Devil, Marble Danish, Linzer,
+    # Capsaicin (L2 5HP), Barley Sentry (L3 6HP), Hot Scovillia Student, Dark Choco (L3), Melon Bun, Buttercream Choco
+
+
+def _hollyberry_then(g, p, a, t):
+    others = own_cookies(g, p, exclude=a)
+    if others:
+        g.add_mod(g.choose(p, "buff_attack", others, optional=False), "atk_out", 1)
+
+
+register("BS3-017", damage_cap=2, attack_then=_hollyberry_then)               # Hollyberry (L3): damage 3+ -> 2
+
+# Rebel (BS2-003): On Play, RR: opp Cookie takes 2
+register("BS2-003", on_play=lambda g, p, ck: opp_cookies(g, p) and optional_pay(g, p, (R, R)) and ping(g, p, ck, 2))
+
+# Dark Choco (BS1-003): Activate once/turn, R + discard 1: ping 1
+register("BS1-003", activates=[Ability(
+    "Dark Choco", cost=(R,), once_per_turn=True, tag="damage",
+    can=lambda g, p, src: bool(p.hand) and bool(opp_cookies(g, p)),
+    run=lambda g, p, src: (discard(g, p), ping(g, p, src, 1)))])
+
+# Xitang (BS13-019): Activate once/turn: opp Cookie with 4+ HP takes 1 (attack draw text not implemented)
+register("BS13-019", activates=[Ability(
+    "Xitang", once_per_turn=True, tag="damage",
+    can=lambda g, p, src: bool(opp_cookies(g, p, lambda c: c.remaining_hp >= 4)),
+    run=lambda g, p, src: ping(g, p, src, 1, pred=lambda c: c.remaining_hp >= 4))],
+    notes="attack 'Then' draw not implemented")
+
+
+# Xiaolongbao (BS13-014): when it faints, draw 1 and an opp Cookie with 3+ HP takes 2
+def _xlb_faint(g, p, ck):
+    g.draw(p, 1)
+    ping(g, p, None, 2, pred=lambda c: c.remaining_hp >= 3)
+
+
+register("BS13-014", on_faint=_xlb_faint, notes="attack 'Then' hand discard not implemented")
+
+# Madeleine (BS4-003): attack Then, if another RED Cookie in your battle area, ping 1
+register("BS4-003", attack_then=lambda g, p, a, t: any(c is not a and c.card.color == R for c in p.battle)
+         and ping(g, p, a, 1))
+
+
+# Traps
+def _rb_debuff(g, o, a, n):
+    c = g.choose(o, "debuff_attack", opp_cookies(g, o), attacker=a)
+    if c is not None:
+        g.add_mod(c, "atk_out", -n)
+    return c
+
+
+def _oath(g, o, a, t):
+    _rb_debuff(g, o, a, 3)
+    mine = own_cookies(g, o)
+    if mine:
+        g.deal_damage(g.choose(o, "self_damage", mine, optional=False), 1, kind="effect")
+
+
+def _shattered(g, o, a, t):
+    _rb_debuff(g, o, a, 3)
+    if o.hand and opp_cookies(g, o):
+        discard(g, o)
+        ping(g, o, None, 1)
+
+
+register("BS3-021", trap=Trap(run=_oath))                                                     # Oath on the Shield
+register("BS10-015", trap=Trap(run=_shattered))                                               # Shattered Shield
+register("BS13-010", trap=Trap(run=lambda g, o, a, t: (_rb_debuff(g, o, a, 2),
+                                                       ping(g, o, None, 1, pred=lambda c: c.remaining_hp >= 4))))  # Eternal Vow
+register("ST6-017", trap=Trap(run=lambda g, o, a, t: (lambda c: c is not None and any(x.remaining_hp == 1 for x in o.battle)
+                                                      and g.add_mod(c, "atk_out", -1))(_rb_debuff(g, o, a, 2))))  # Restored Power of Fire
+
+
+# Items
+def _cherry_bomb(g, p):
+    discard(g, p)
+    ping(g, p, None, 3)
+
+
+register("BS1-022", item=Item(tag="damage", run=_cherry_bomb,
+                              can=lambda g, p: len(p.hand) >= 2 and bool(opp_cookies(g, p))))  # Giant Cherry Bomb
+
+
+def _dancheong(g, p):
+    discard(g, p)
+    c = g.choose(p, "damage", opp_cookies(g, p, lambda c: c.remaining_hp >= 3), optional=False)
+    g.deal_damage(c, 3 if c.level == 1 else 2, kind="effect", source_player=p)
+
+
+register("BS13-017", item=Item(tag="damage", run=_dancheong,
+                               can=lambda g, p: len(p.hand) >= 2 and bool(opp_cookies(g, p, lambda c: c.remaining_hp >= 3))))  # Blooming Dancheong
+
+
+def _dragons_breath(g, p):
+    discard(g, p)
+    ts = opp_cookies(g, p)
+    first = g.choose(p, "damage", ts, optional=False)
+    g.deal_damage(first, 2, kind="effect", source_player=p)
+    rest = [c for c in opp_cookies(g, p) if c is not first]
+    if rest:
+        g.deal_damage(rest[0], 1, kind="effect", source_player=p)
+
+
+register("ST6-016", item=Item(tag="damage", run=_dragons_breath,
+                              can=lambda g, p: len(p.hand) >= 2 and bool(opp_cookies(g, p))))  # Dragon's Breath (red)

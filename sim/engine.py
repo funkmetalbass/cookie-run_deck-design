@@ -414,6 +414,10 @@ class Game:
                 if bonus and bonus(self, src_p, source, holder):
                     self.say(f"effect: effect_dmg_bonus {holder.card.name}")
                     amount += bonus(self, src_p, source, holder)
+        cap = self.effects(target.card).damage_cap
+        if cap is not None and amount > cap:
+            self.say(f"effect: damage_cap {target.card.name}")
+            amount = cap
         amount = max(0, amount)
         dealt = 0
         protected = any(m.target_uid == target.uid and m.kind == "no_zero_hp" for m in self.mods)
